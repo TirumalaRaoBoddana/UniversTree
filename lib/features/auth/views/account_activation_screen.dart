@@ -67,12 +67,12 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
       return;
     }
 
-    if (password.length < 8) {
+    if (password.isNotEmpty && password.length < 8) {
       setState(() => _errorMessage = 'Password must be at least 8 characters long.');
       return;
     }
 
-    if (password != confirmPassword) {
+    if (password.isNotEmpty && password != confirmPassword) {
       setState(() => _errorMessage = 'Passwords do not match.');
       return;
     }
@@ -120,8 +120,8 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   Widget build(BuildContext context) {
     final title = widget.isFaculty ? 'Activate Faculty Account' : 'Activate Administrator Account';
     final subtitle = widget.isFaculty
-        ? 'Enter your invitation details and set a password to activate your faculty profile.'
-        : 'Enter your invitation details and set a password to activate your campus administrator workspace.';
+        ? 'Enter your invitation details to activate your faculty profile.'
+        : 'Enter your invitation details to activate your campus administrator workspace.';
 
     return AppScaffold(
       appBar: AppBar(
@@ -229,8 +229,8 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
               AppSpacing.verticalMd,
               AppTextField(
                 controller: _passwordController,
-                label: 'Create Password',
-                hint: 'At least 8 characters',
+                label: 'Password (Optional if set during registration)',
+                hint: 'Leave blank if password already set',
                 obscureText: _obscurePassword,
                 prefixIcon: const Icon(Icons.lock_outline_rounded),
                 suffixIcon: IconButton(
@@ -241,7 +241,7 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
               AppSpacing.verticalMd,
               AppTextField(
                 controller: _confirmPasswordController,
-                label: 'Confirm Password',
+                label: 'Confirm Password (Optional)',
                 hint: 'Re-enter your password',
                 obscureText: _obscurePassword,
                 prefixIcon: const Icon(Icons.lock_reset_rounded),

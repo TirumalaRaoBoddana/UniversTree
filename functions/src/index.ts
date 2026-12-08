@@ -339,13 +339,13 @@ export const reviewCollegeRegistration = onCall(async (request) => {
                     subject: `Universtree: ${institutionName} Registration Approved!`,
                     html: `
                       <div style='font-family: Arial, sans-serif; padding: 24px; color: #172033; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px;'>
-                        <h2 style='color: #0f172a; margin-top: 0;'>Congratulations! Your Institution is Approved</h2>
+                        <h2 style='color: #001F3F;'>Congratulations! Your Institution is Approved</h2>
                         <p>We are pleased to inform you that the application for <strong>${institutionName}</strong> on Universtree has been reviewed and approved by Platform Governance.</p>
                         <p>To activate your College Administrator account and proceed with setting up your campus hierarchy, please click the button below:</p>
                         <div style='text-align: center; margin: 30px 0;'>
                           <a href='${activationUrl}' style='background-color: #001F3F; color: #ffffff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;'>Activate College Administrator Account</a>
                         </div>
-                        <p style='font-size: 13px; color: #64748b;'>This single-use activation link expires in 7 days.</p>
+                        <p style='font-size: 13px; color: #64748b;'>Note: Universtree is an Android App. Opening this link on your Android phone will launch the app, or you can download the APK from the webpage.</p>
                       </div>`,
                 });
             } catch (mailErr) {
@@ -367,8 +367,8 @@ export const reviewCollegeRegistration = onCall(async (request) => {
 export const acceptInstitutionInvitation = onCall(async (request) => {
     const { invitationId, token, password } = request.data || {};
 
-    if (!invitationId || !token || !password || password.length < 8) {
-        throw new HttpsError('invalid-argument', 'Valid invitation ID, token, and a secure password (min 8 chars) are required.');
+    if (!invitationId || !token) {
+        throw new HttpsError('invalid-argument', 'Valid invitation ID and token are required.');
     }
 
     const hashedToken = hashToken(token);
@@ -396,15 +396,19 @@ export const acceptInstitutionInvitation = onCall(async (request) => {
             const email = invData.email;
             const collegeId = invData.institution_id;
 
-            // Get or create Firebase Auth user
+            // Get or update Firebase Auth user
             let userRecord;
             try {
                 userRecord = await admin.auth().getUserByEmail(email);
-                await admin.auth().updateUser(userRecord.uid, { password, emailVerified: true });
+                if (password && password.length >= 8) {
+                    await admin.auth().updateUser(userRecord.uid, { password, emailVerified: true });
+                } else {
+                    await admin.auth().updateUser(userRecord.uid, { emailVerified: true });
+                }
             } catch (_) {
                 userRecord = await admin.auth().createUser({
                     email,
-                    password,
+                    password: password && password.length >= 8 ? password : crypto.randomBytes(12).toString('hex'),
                     emailVerified: true,
                 });
             }
@@ -725,8 +729,8 @@ export const replaceDepartmentHod = onCall(async (request) => {
 
 export const acceptFacultyInvitation = onCall(async (request) => {
     const { invitationId, token, password } = request.data || {};
-    if (!invitationId || !token || !password || password.length < 8) {
-        throw new HttpsError('invalid-argument', 'Valid invitation ID, token, and a secure password (min 8 chars) are required.');
+    if (!invitationId || !token) {
+        throw new HttpsError('invalid-argument', 'Valid invitation ID and token are required.');
     }
 
     const hashedToken = hashToken(token);
@@ -758,9 +762,18 @@ export const acceptFacultyInvitation = onCall(async (request) => {
     let userRecord;
     try {
         userRecord = await admin.auth().getUserByEmail(userEmail);
-        await admin.auth().updateUser(userRecord.uid, { password, emailVerified: true });
+        if (password && password.length >= 8) {
+            await admin.auth().updateUser(userRecord.uid, { password, emailVerified: true });
+        } else {
+            await admin.auth().updateUser(userRecord.uid, { emailVerified: true });
+        }
     } catch (_) {
-        userRecord = await admin.auth().createUser({ email: userEmail, password, emailVerified: true, displayName: invData.full_name });
+        userRecord = await admin.auth().createUser({
+            email: userEmail,
+            password: password && password.length >= 8 ? password : crypto.randomBytes(12).toString('hex'),
+            emailVerified: true,
+            displayName: invData.full_name,
+        });
     }
 
     const uid = userRecord.uid;
