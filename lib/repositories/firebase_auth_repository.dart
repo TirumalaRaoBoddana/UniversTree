@@ -6,7 +6,6 @@ import '../models/user_model.dart';
 import '../models/tenant_context.dart';
 import '../models/college_request_model.dart';
 import '../models/faculty_request_model.dart';
-import '../models/platform_admin_model.dart';
 import 'auth_repository.dart';
 
 class FirebaseAuthRepository implements AuthRepository {
@@ -117,11 +116,16 @@ class FirebaseAuthRepository implements AuthRepository {
       department: 'General',
       academicYear: 1,
       branch: 'General',
-      verificationStatus: 'verified',
+      // BUG FIX: Set verificationStatus to 'pending' to prevent domain spoofing
+      verificationStatus: 'pending',
       joinedAt: DateTime.now(),
     );
 
     await _firestore.collection('users').doc(uid).set(user.toMap());
+
+    // BUG FIX: Auto-trigger the Firebase verification email so the user can prove domain ownership
+    await credential.user?.sendEmailVerification();
+
     return user;
   }
 
@@ -243,78 +247,6 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<UserModel> signInSuperAdmin(String email, String password) async {
-    final cleanEmail = email.trim().toLowerCase();
-    fb.UserCredential credential;
-
-    try {
-      credential = await _firebaseAuth.signInWithEmailAndPassword(
-        email: cleanEmail,
-        password: password,
-      );
-    } on fb.FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'invalid-email':
-          throw Exception('The email address provided is invalid.');
-        case 'user-disabled':
-          throw Exception('This administrator account has been disabled by support.');
-        case 'user-not-found':
-        case 'wrong-password':
-        case 'invalid-credential':
-          throw Exception('Incorrect email or password. Please try again.');
-        case 'too-many-requests':
-          throw Exception('Access temporarily blocked due to too many failed attempts.');
-        default:
-          throw Exception('Authentication failed. Please check your credentials.');
-      }
-    } catch (e) {
-      throw Exception('An unexpected error occurred during sign in.');
-    }
-
-    final user = credential.user!;
-    final uid = user.uid;
-
-    final idTokenResult = await user.getIdTokenResult(true);
-    final claims = idTokenResult.claims ?? {};
-    final roleClaim = claims['role'] as String?;
-
-    if (roleClaim != 'platform_admin' && roleClaim != 'super_admin') {
-      final adminDoc = await _firestore.collection('platform_administrators').doc(uid).get();
-      if (!adminDoc.exists || adminDoc.data()?['isActive'] != true) {
-        await _firebaseAuth.signOut();
-        throw Exception('Access Denied: Custom claims and administrator record do not grant platform governance rights.');
-      }
-    }
-
-    final userRef = _firestore.collection('users').doc(uid);
-    final userDoc = await userRef.get();
-
-    UserModel adminUser;
-    if (userDoc.exists && userDoc.data() != null) {
-      adminUser = UserModel.fromMap(userDoc.data()!, uid);
-    } else {
-      adminUser = UserModel(
-        uid: uid,
-        email: cleanEmail,
-        displayName: user.displayName ?? 'Universtree Platform Administrator',
-        role: roleClaim ?? 'platform_admin',
-        tenantId: 'platform_global',
-        collegeId: 'platform_global',
-        universityId: 'platform_global',
-        department: 'Platform Governance',
-        academicYear: 0,
-        branch: 'Governance',
-        verificationStatus: 'verified',
-        profileCompleted: true,
-        joinedAt: DateTime.now(),
-      );
-      await userRef.set(adminUser.toMap(), SetOptions(merge: true));
-    }
-
-    return adminUser;
-  }
-
-  @override
   Future<void> signOut() async {
     await _firebaseAuth.signOut();
   }
@@ -325,7 +257,7 @@ class FirebaseAuthRepository implements AuthRepository {
       await _firebaseAuth.sendPasswordResetEmail(email: email.trim());
     } on fb.FirebaseAuthException catch (e) {
       if (e.code == 'user-not-found') {
-        throw Exception('No administrator account found with this email.');
+        throw Exception('No account found with this email.');
       } else if (e.code == 'invalid-email') {
         throw Exception('Please enter a valid email address.');
       }

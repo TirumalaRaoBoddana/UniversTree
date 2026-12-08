@@ -1,208 +1,235 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/config/app_constants.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../widgets/app_logo.dart';
-import '../../../routing/app_routes.dart';
 import '../../../services/startup_resolver_service.dart';
+import '../widgets/network_animation_painter.dart';
+import '../widgets/splash_brand_content.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  final StartupResolverService? startupResolver;
+
+  const SplashScreen({
+    super.key,
+    this.startupResolver,
+  });
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
-  final StartupResolverService _startupResolver = StartupResolverService();
+class _SplashScreenState extends State<SplashScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  StartupResolverService? _startupResolver;
+  AnimationController? _timelineController;
 
-  late AnimationController _heroController;
-  late AnimationController _pulseController;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _fadeAnimation;
-  late Animation<Offset> _slideAnimation;
+  Animation<double>? _logoOpacity;
+  Animation<double>? _logoScale;
+  Animation<double>? _brandTextOpacity;
+  Animation<double>? _brandTextSlide;
 
+  StartupDestination? _resolvedDestination;
+  bool _isAuthResolved = false;
+  bool _isAnimationComplete = false;
+  bool _hasNavigated = false;
   bool _hasError = false;
+  bool _showWaitIndicator = false;
+  int _activeRunId = 0;
+
+  static const Duration _fullAnimationDuration = Duration(milliseconds: 3800);
+  static const Duration _reducedMotionDuration = Duration(milliseconds: 650);
 
   @override
   void initState() {
     super.initState();
-    _heroController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
-    _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 2500))..repeat(reverse: true);
+    WidgetsBinding.instance.addObserver(this);
+    _ensureInitialized();
+    _startSplashSequence();
+  }
 
-    _scaleAnimation = Tween<double>(begin: 0.65, end: 1.0).animate(
-      CurvedAnimation(parent: _heroController, curve: const ElasticOutCurve(0.9)),
+  void _ensureInitialized() {
+    _startupResolver ??= widget.startupResolver ?? StartupResolverService();
+    if (_timelineController != null) return;
+
+    final controller = AnimationController(
+      vsync: this,
+      duration: _fullAnimationDuration,
     );
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _heroController, curve: const Interval(0.0, 0.6, curve: Curves.easeIn)),
-    );
-    _slideAnimation = Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero).animate(
-      CurvedAnimation(parent: _heroController, curve: Curves.easeOutCubic),
+    _timelineController = controller;
+
+    _logoOpacity = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0.18, 0.38, curve: Curves.easeOutCubic),
     );
 
-    _heroController.forward();
-    _initializeAppAndRoute();
+    _logoScale = Tween<double>(begin: 0.88, end: 1.0).animate(
+      CurvedAnimation(
+        parent: controller,
+        curve: const Interval(0.18, 0.38, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    _brandTextOpacity = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0.54, 0.86, curve: Curves.easeOut),
+    );
+
+    _brandTextSlide = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0.54, 0.86, curve: Curves.easeOutCubic),
+    );
+
+    controller.addStatusListener(_onAnimationStatusChanged);
   }
 
   @override
-  void dispose() {
-    _heroController.dispose();
-    _pulseController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _initializeAppAndRoute() async {
-    setState(() => _hasError = false);
-    // Enforce smooth branded splash duration
-    await Future.delayed(const Duration(milliseconds: 2000));
-    try {
-      final destination = await _startupResolver.resolveStartupDestination();
-      if (!mounted) return;
-
-      if (destination == StartupDestination.error) {
-        setState(() => _hasError = true);
-        return;
-      }
-
-      final route = StartupResolverService.routeForDestination(destination);
-      context.go(route);
-    } catch (_) {
-      if (mounted) setState(() => _hasError = true);
+  void reassemble() {
+    super.reassemble();
+    // Safely handles Flutter Hot Reload and re-applies updated intervals
+    _ensureInitialized();
+    final controller = _timelineController!;
+    _brandTextOpacity = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0.54, 0.86, curve: Curves.easeOut),
+    );
+    _brandTextSlide = CurvedAnimation(
+      parent: controller,
+      curve: const Interval(0.54, 0.86, curve: Curves.easeOutCubic),
+    );
+    if (!_isAnimationComplete && !controller.isAnimating) {
+      controller.forward();
     }
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ensureInitialized();
+    final controller = _timelineController!;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion && controller.duration != _reducedMotionDuration) {
+      controller.duration = _reducedMotionDuration;
+      if (controller.isAnimating) {
+        controller.forward(from: 0.54);
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_hasNavigated || !mounted) return;
+    if (state == AppLifecycleState.resumed) {
+      final controller = _timelineController;
+      if (!_isAnimationComplete && controller != null && !controller.isAnimating) {
+        controller.forward();
+      }
+      _tryCompleteAndNavigate();
+    }
+  }
+
+  void _onAnimationStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed && mounted) {
+      _isAnimationComplete = true;
+      if (!_isAuthResolved && !_hasError) {
+        setState(() => _showWaitIndicator = true);
+      }
+      _tryCompleteAndNavigate();
+    }
+  }
+
+  Future<void> _startSplashSequence() async {
+    _ensureInitialized();
+    final runId = ++_activeRunId;
+    setState(() {
+      _hasError = false;
+      _showWaitIndicator = false;
+      _isAuthResolved = false;
+    });
+
+    if (!_isAnimationComplete) {
+      _timelineController?.forward(from: 0.0);
+    }
+
+    try {
+      final destination = await _startupResolver!.resolveStartupDestination();
+      if (!mounted || runId != _activeRunId) return;
+
+      if (destination == StartupDestination.error) {
+        setState(() {
+          _hasError = true;
+          _showWaitIndicator = false;
+        });
+        return;
+      }
+
+      _resolvedDestination = destination;
+      _isAuthResolved = true;
+      _tryCompleteAndNavigate();
+    } catch (_) {
+      if (mounted && runId == _activeRunId) {
+        setState(() {
+          _hasError = true;
+          _showWaitIndicator = false;
+        });
+      }
+    }
+  }
+
+  void _tryCompleteAndNavigate() {
+    if (!mounted || _hasNavigated || _hasError) return;
+    if (_isAnimationComplete && _isAuthResolved && _resolvedDestination != null) {
+      _hasNavigated = true;
+      _timelineController?.stop();
+      final route = StartupResolverService.routeForDestination(_resolvedDestination!);
+      context.go(route);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timelineController?.removeStatusListener(_onAnimationStatusChanged);
+    _timelineController?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    _ensureInitialized();
+    final controller = _timelineController!;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0B1220) : const Color(0xFFF8FAFC),
-      body: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+      backgroundColor: const Color(0xFF04061C),
+      body: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          return Stack(
+            fit: StackFit.expand,
             children: [
-              const Spacer(flex: 3),
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  AnimatedBuilder(
-                    animation: _pulseController,
-                    builder: (context, child) {
-                      return Transform.scale(
-                        scale: 1.0 + (_pulseController.value * 0.35),
-                        child: Container(
-                          width: 140,
-                          height: 140,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.primary.withValues(alpha: 0.03 + (_pulseController.value * 0.03)),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  AnimatedBuilder(
-                    animation: _pulseController,
-                    builder: (context, child) {
-                      return Transform.scale(
-                        scale: 1.0 + (_pulseController.value * 0.15),
-                        child: Container(
-                          width: 110,
-                          height: 110,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.primary.withValues(alpha: 0.05 + (_pulseController.value * 0.06)),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  FadeTransition(
-                    opacity: _fadeAnimation,
-                    child: ScaleTransition(
-                      scale: _scaleAnimation,
-                      child: const AppLogo(iconSize: 72, fontSize: 32, showTagline: false),
+              // 1. Custom-Painted 3D Glassmorphic Emblem Layer
+              ExcludeSemantics(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: NetworkAnimationPainter(
+                      timelineValue: controller.value,
+                      pulsePhase: controller.value,
                     ),
-                  ),
-                ],
-              ),
-              AppSpacing.verticalXl,
-              SlideTransition(
-                position: _slideAnimation,
-                child: FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: Column(
-                    children: [
-                      Text(
-                        'Everything your campus, connected.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.3,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A)),
-                      ),
-                      AppSpacing.verticalSm,
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 48),
-                        child: Text(
-                          'The unified institutional platform for academics, events, and community.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 13,
-                              height: 1.5,
-                              letterSpacing: 0.1,
-                              color: isDark ? Colors.white60 : const Color(0xFF64748B)),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ),
-              const Spacer(flex: 2),
-              FadeTransition(
-                opacity: _fadeAnimation,
-                child: Column(
-                  children: [
-                    if (_hasError)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: ElevatedButton.icon(
-                          onPressed: _initializeAppAndRoute,
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('Retry Connection'),
-                        ),
-                      )
-                    else
-                      SizedBox(
-                        width: 48,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: const LinearProgressIndicator(
-                              minHeight: 3.0,
-                              backgroundColor: Colors.transparent,
-                              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary)),
-                        ),
-                      ),
-                    AppSpacing.verticalLg,
-                    Text(
-                      'v${AppConstants.appVersion}',
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.2,
-                          color: isDark ? Colors.white38 : Colors.black38),
-                    ),
-                  ],
-                ),
+
+              // 2. Foreground Brand Typography & Conditional Status Controls
+              SplashBrandContent(
+                logoOpacity: _logoOpacity?.value ?? 1.0,
+                logoScale: _logoScale?.value ?? 1.0,
+                brandTextOpacity: _brandTextOpacity?.value ?? 1.0,
+                brandTextSlide: _brandTextSlide?.value ?? 1.0,
+                showWaitIndicator: _showWaitIndicator,
+                hasError: _hasError,
+                onRetry: _startSplashSequence,
               ),
-              const SizedBox(height: 32),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }

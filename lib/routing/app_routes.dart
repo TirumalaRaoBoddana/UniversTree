@@ -9,6 +9,8 @@ class AppRoutes {
   static const String studentOnboarding = '/auth/student-onboarding';
   static const String facultyOnboarding = '/auth/faculty-onboarding';
   static const String collegeAdminOnboarding = '/auth/college-admin-onboarding';
+  static const String activateAdmin = '/auth/activate';
+  static const String activateFaculty = '/auth/activate-faculty';
   static const String collegeRegister = '/college/register';
 
   // Status Routes
@@ -28,9 +30,5 @@ class AppRoutes {
 
   // Protected Admin Consoles
   static const String collegeAdminDashboard = '/college-admin/dashboard';
-  static const String platformAdminLogin = '/platform-admin/login';
-  static const String platformAdminDashboard = '/platform-admin/dashboard';
-  static const String platformAdminRegistrationDetails = '/platform-admin/registrations/:requestId';
-
-  static String platformAdminRegistrationDetailsPath(String requestId) => '/platform-admin/registrations/$requestId';
+  static const String institutionSetup = '/college-admin/setup';
 }

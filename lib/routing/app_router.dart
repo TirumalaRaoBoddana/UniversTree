@@ -8,6 +8,8 @@ import '../features/auth/views/auth_screen.dart';
 import '../features/auth/views/role_selection_screen.dart';
 import '../features/auth/views/student_onboarding_screen.dart';
 import '../features/auth/views/faculty_onboarding_screen.dart';
+import '../features/auth/views/college_admin_onboarding_screen.dart';
+import '../features/auth/views/account_activation_screen.dart';
 import '../features/college_registration/views/college_registration_screen.dart';
 import '../features/auth/views/status_screens.dart';
 import '../features/navigation/views/main_navigation_shell.dart';
@@ -19,38 +21,57 @@ import '../features/chats/views/chats_screen.dart';
 import '../features/notifications/views/notifications_screen.dart';
 import '../features/profile/views/profile_screen.dart';
 import '../features/college_admin/views/college_admin_dashboard_screen.dart';
+import '../features/institution_setup/views/campus_hierarchy_designer_page.dart';
 
-final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+final GlobalKey<NavigatorState> _rootNavigatorKey =
+GlobalKey<NavigatorState>(debugLabel: 'root');
 
 final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: AppRoutes.splash,
-  redirect: (context, state) async {
+
+  // Synchronous, non-blocking redirect evaluation
+  redirect: (context, state) {
     final location = state.matchedLocation;
     final currentUser = fb.FirebaseAuth.instance.currentUser;
 
-    // 2. Guard College Administrator Dashboard against unauthenticated users
+    // Never intercept initial boot/splash flow
+    if (location == AppRoutes.splash) {
+      return null;
+    }
+
+    // 1. Guard College Administrator Dashboard
     if (location.startsWith('/college-admin/dashboard')) {
-      if (currentUser == null) {
+      if (currentUser == null || currentUser.isAnonymous) {
         return AppRoutes.welcome;
       }
     }
 
-    // 3. Guard general protected student/faculty shell routes if logged out
-    if (location.startsWith('/app/') && currentUser == null) {
-      return AppRoutes.welcome;
+    // 2. Guard general protected student/faculty shell routes
+    if (location.startsWith('/app/')) {
+      if (currentUser == null || currentUser.isAnonymous) {
+        return AppRoutes.welcome;
+      }
+    }
+
+    // 3. Guard the College Registration application:
+    // Requires an active, non-anonymous authenticated admin session.
+    // (Phone verification state for both real and test numbers is resolved by
+    // StartupResolverService and CollegeAdminOnboardingScreen).
+    if (location == AppRoutes.collegeRegister) {
+      if (currentUser == null || currentUser.isAnonymous) {
+        return AppRoutes.collegeAdminOnboarding;
+      }
     }
 
     return null;
   },
+
   routes: [
-    // Splash
     GoRoute(
       path: AppRoutes.splash,
       builder: (context, state) => const SplashScreen(),
     ),
-
-    // Public Welcome & Login
     GoRoute(
       path: AppRoutes.welcome,
       builder: (context, state) => const WelcomeScreen(),
@@ -63,8 +84,6 @@ final GoRouter appRouter = GoRouter(
       path: AppRoutes.roleSelection,
       builder: (context, state) => const RoleSelectionScreen(),
     ),
-
-    // Role Onboarding & College Registration Routes
     GoRoute(
       path: AppRoutes.studentOnboarding,
       builder: (context, state) => const StudentOnboardingScreen(),
@@ -77,11 +96,27 @@ final GoRouter appRouter = GoRouter(
       path: AppRoutes.collegeAdminOnboarding,
       pageBuilder: (context, state) => CustomTransitionPage(
         key: state.pageKey,
-        child: const CollegeRegistrationScreen(),
+        child: const CollegeAdminOnboardingScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },
       ),
+    ),
+    GoRoute(
+      path: AppRoutes.activateAdmin,
+      builder: (context, state) {
+        final invitationId = state.uri.queryParameters['invitationId'];
+        final token = state.uri.queryParameters['token'];
+        return AccountActivationScreen(invitationId: invitationId, token: token, isFaculty: false);
+      },
+    ),
+    GoRoute(
+      path: AppRoutes.activateFaculty,
+      builder: (context, state) {
+        final invitationId = state.uri.queryParameters['invitationId'];
+        final token = state.uri.queryParameters['token'];
+        return AccountActivationScreen(invitationId: invitationId, token: token, isFaculty: true);
+      },
     ),
     GoRoute(
       path: AppRoutes.collegeRegister,
@@ -89,12 +124,30 @@ final GoRouter appRouter = GoRouter(
         key: state.pageKey,
         child: const CollegeRegistrationScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
+          // 🌟 Professional smooth slide-in from right with a clean fade
+          const beginOffset = Offset(1.0, 0.0);
+          const endOffset = Offset.zero;
+          const curve = Curves.easeOutCubic;
+
+          final slideAnimation = Tween(begin: beginOffset, end: endOffset)
+              .chain(CurveTween(curve: curve))
+              .animate(animation);
+
+          final fadeAnimation = CurvedAnimation(
+            parent: animation,
+            curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
+          );
+
+          return SlideTransition(
+            position: slideAnimation,
+            child: FadeTransition(
+              opacity: fadeAnimation,
+              child: child,
+            ),
+          );
         },
       ),
     ),
-
-    // Status Routes
     GoRoute(
       path: AppRoutes.facultyVerificationPending,
       builder: (context, state) => const FacultyPendingScreen(),
@@ -111,8 +164,6 @@ final GoRouter appRouter = GoRouter(
       path: AppRoutes.accountSuspended,
       builder: (context, state) => const AccountSuspendedScreen(),
     ),
-
-    // Student & Faculty Bottom Navigation Shell Route
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
         return MainNavigationShell(navigationShell: navigationShell);
@@ -160,8 +211,6 @@ final GoRouter appRouter = GoRouter(
         ),
       ],
     ),
-
-    // Universal Shell Header Pushed Routes
     GoRoute(
       path: AppRoutes.notifications,
       parentNavigatorKey: _rootNavigatorKey,
@@ -172,12 +221,18 @@ final GoRouter appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       builder: (context, state) => const ProfileScreen(),
     ),
-
-    // College Administrator Dashboard
     GoRoute(
       path: AppRoutes.collegeAdminDashboard,
       parentNavigatorKey: _rootNavigatorKey,
       builder: (context, state) => const CollegeAdminDashboardScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.institutionSetup,
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) {
+        final institutionId = state.uri.queryParameters['institutionId'] ?? '';
+        return CampusHierarchyDesignerPage(institutionId: institutionId);
+      },
     ),
   ],
 );

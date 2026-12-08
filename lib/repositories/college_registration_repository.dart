@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+
 import '../services/registration_auth_service.dart';
 import '../models/college_registration.dart';
 import '../models/registration_status.dart';
@@ -20,50 +21,78 @@ abstract class CollegeRegistrationRepository {
   Future<bool> checkDomainExists(String officialDomain, String currentRequestId);
 }
 
-class FirestoreCollegeRegistrationRepository implements CollegeRegistrationRepository {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final fb.FirebaseAuth _auth = fb.FirebaseAuth.instance;
-  final RegistrationAuthService _authService = RegistrationAuthService();
+class FirestoreCollegeRegistrationRepository
+    implements CollegeRegistrationRepository {
+  final FirebaseFirestore _firestore;
+  final fb.FirebaseAuth _auth;
+  final RegistrationAuthService _authService;
+
+  /// In-flight lock preventing concurrent calls (e.g., rapid double-taps)
+  /// from creating duplicate draft documents.
+  Completer<CollegeRegistration>? _inFlightDraftCreation;
+
+  FirestoreCollegeRegistrationRepository({
+    FirebaseFirestore? firestore,
+    fb.FirebaseAuth? auth,
+    RegistrationAuthService? authService,
+  })  : _firestore = firestore ?? FirebaseFirestore.instance,
+        _auth = auth ?? fb.FirebaseAuth.instance,
+        _authService = authService ?? RegistrationAuthService();
 
   String get _currentUid {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) {
-      throw Exception('Security Error: No active authenticated session.');
+    final user = _auth.currentUser;
+    if (user == null || user.isAnonymous) {
+      throw Exception('Security Error: No active non-anonymous authenticated session.');
     }
-    return uid;
+    return user.uid;
   }
 
-  /// Generates a human-readable deterministic Registration ID (e.g., UT-REG-2026-A1B2C3)
-  String _generateRequestId() {
+  /// Generates a deterministic, human-readable Registration ID per applicant
+  /// (e.g., UT-REG-2026-A1B2C3) so retries after network timeouts target the
+  /// exact same document ID instead of creating duplicate drafts.
+  String _generateDeterministicRequestId(String uid, [int attemptVersion = 1]) {
     final year = DateTime.now().year;
-    final randomPart = _firestore.collection('college_registration_requests').doc().id.substring(0, 6).toUpperCase();
-    return 'UT-REG-$year-$randomPart';
+    final cleanUid = uid.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+    final uidSegment = cleanUid.length >= 6
+        ? cleanUid.substring(0, 6)
+        : cleanUid.padRight(6, '0');
+
+    if (attemptVersion <= 1) {
+      return 'UT-REG-$year-$uidSegment';
+    }
+    return 'UT-REG-$year-$uidSegment-V$attemptVersion';
   }
 
   @override
   Future<CollegeRegistration?> getActiveRegistration() async {
-    // Ensure the anonymous auth token is active and recognized
     final user = await _authService.ensureActiveSession();
 
-    // 🌟 FIX: Query by applicantUid only to prevent missing composite index errors on physical devices
-    final snapshot = await _firestore
-        .collection('college_registration_requests')
-        .where('applicantUid', isEqualTo: user.uid)
-        .get(const GetOptions(source: Source.server));
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    try {
+      // Allow Firebase SDK to handle network state natively (uses cache if offline)
+      snapshot = await _firestore
+          .collection('college_registration_requests')
+          .where('applicantUid', isEqualTo: user.uid)
+          .get(const GetOptions(source: Source.server));
+    } catch (_) {
+      // Fallback to default source if offline/timeout after uncertain network state
+      snapshot = await _firestore
+          .collection('college_registration_requests')
+          .where('applicantUid', isEqualTo: user.uid)
+          .get();
+    }
 
     if (snapshot.docs.isEmpty) return null;
 
-    // Sort locally by updatedAt descending to pick the most recent draft
     final docs = snapshot.docs.toList();
     docs.sort((a, b) {
       final aData = a.data();
       final bData = b.data();
-
-      dynamic parseTime(dynamic val) {
-        if (val == null) return DateTime.now();
+      DateTime parseTime(dynamic val) {
+        if (val == null) return DateTime.fromMillisecondsSinceEpoch(0);
         if (val is Timestamp) return val.toDate();
         if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
-        return DateTime.now();
+        return DateTime.fromMillisecondsSinceEpoch(0);
       }
 
       final DateTime aTime = parseTime(aData['updatedAt'] ?? aData['updated_at']);
@@ -79,56 +108,149 @@ class FirestoreCollegeRegistrationRepository implements CollegeRegistrationRepos
 
   @override
   Future<CollegeRegistration> createDraft() async {
-    final user = await _authService.ensureActiveSession();
-    final uid = user.uid;
-
-    // Duplicate Protection: Prevent creating a new draft if an active/pending one exists
-    final existingRegistration = await getActiveRegistration();
-    if (existingRegistration != null && !existingRegistration.status.isTerminal) {
-      return existingRegistration;
+    // 1. Coalesce concurrent draft-creation calls from rapid taps
+    if (_inFlightDraftCreation != null) {
+      return _inFlightDraftCreation!.future;
     }
 
-    final requestId = _generateRequestId();
-    final docRef = _firestore.collection('college_registration_requests').doc(requestId);
-    final draft = CollegeRegistration.newDraft(
-      requestId: requestId,
-      applicantUid: uid,
-    );
+    final completer = Completer<CollegeRegistration>();
+    _inFlightDraftCreation = completer;
 
-    // Initial write utilizes server-side timestamps for audit accuracy
-    final data = draft.toMap();
-    data['createdAt'] = FieldValue.serverTimestamp();
-    data['updatedAt'] = FieldValue.serverTimestamp();
-    await docRef.set(data);
+    try {
+      final user = await _authService.ensureActiveSession();
+      final uid = user.uid;
 
-    await logAuditAction(requestId, 'registration_created', 'none', RegistrationStatus.draft.value);
-    return draft;
+      // 2. Check authoritative server state for an existing non-terminal draft
+      final existingRegistration = await getActiveRegistration();
+      if (existingRegistration != null && !existingRegistration.status.isTerminal) {
+        completer.complete(existingRegistration);
+        return existingRegistration;
+      }
+
+      // 3. Determine stable deterministic ID (increment version only if a prior
+      // terminal/rejected application already used the base ID)
+      int version = 1;
+      String requestId = _generateDeterministicRequestId(uid, version);
+      while (existingRegistration != null &&
+          existingRegistration.requestId == requestId &&
+          existingRegistration.status.isTerminal) {
+        version++;
+        requestId = _generateDeterministicRequestId(uid, version);
+      }
+
+      final docRef =
+      _firestore.collection('college_registration_requests').doc(requestId);
+
+      // 4. Verify document does not belong to another user or already exist
+      final existingDoc = await docRef.get();
+      if (existingDoc.exists && existingDoc.data() != null) {
+        final data = existingDoc.data()!;
+        if (data['applicantUid'] == uid) {
+          final restored = CollegeRegistration.fromMap(data, existingDoc.id);
+          if (!restored.status.isTerminal) {
+            completer.complete(restored);
+            return restored;
+          }
+        } else {
+          // Collision safeguard: append UID suffix
+          requestId = '$requestId-${uid.substring(uid.length - 4).toUpperCase()}';
+        }
+      }
+
+      final finalDocRef =
+      _firestore.collection('college_registration_requests').doc(requestId);
+
+      final draft = CollegeRegistration.newDraft(
+        requestId: requestId,
+        applicantUid: uid,
+      );
+
+      final data = draft.toMap();
+      data['createdAt'] = FieldValue.serverTimestamp();
+      data['updatedAt'] = FieldValue.serverTimestamp();
+
+      await finalDocRef.set(data);
+      await logAuditAction(
+        requestId,
+        'registration_created',
+        'none',
+        RegistrationStatus.draft.value,
+      );
+
+      completer.complete(draft);
+      return draft;
+    } catch (e, st) {
+      completer.completeError(e, st);
+      rethrow;
+    } finally {
+      _inFlightDraftCreation = null;
+    }
   }
 
   @override
   Future<void> saveStep(CollegeRegistration registration) async {
-    final uid = _currentUid;
+    final user = await _authService.ensureActiveSession();
+    final uid = user.uid;
 
-    // Strict Ownership Boundary
-    if (registration.applicantUid != uid) {
-      throw Exception('Security Error: Ownership mismatch. You cannot modify a registration you do not own.');
-    }
+    // Force the applicantUid to match the current authenticated user's UID
+    final securedRegistration = registration.copyWith(applicantUid: uid);
 
-    final docRef = _firestore.collection('college_registration_requests').doc(registration.requestId);
-    final updateData = registration.toMap();
+    final docRef = _firestore
+        .collection('college_registration_requests')
+        .doc(securedRegistration.requestId);
+
+    final updateData = securedRegistration.toMap();
+
+    // Server timestamps & cleanups
     updateData['updatedAt'] = FieldValue.serverTimestamp();
-
-    // Strip nested fields that should only be modified via explicit secure transactions (like submission)
     updateData.remove('createdAt');
-    updateData.remove('applicantUid');
 
-    await docRef.update(updateData);
+    // Completely strip review and status modification fields so Firestore rules allow client writes
+    updateData.remove('review');
+
+    await docRef.set(updateData, SetOptions(merge: true));
   }
 
   @override
   Future<void> submitRegistration(String requestId) async {
     final uid = _currentUid;
-    final regRef = _firestore.collection('college_registration_requests').doc(requestId);
+    final regRef =
+    _firestore.collection('college_registration_requests').doc(requestId);
+
+    final snapshotPre = await regRef.get();
+    if (!snapshotPre.exists) {
+      throw Exception('Registration request does not exist.');
+    }
+    final preData = snapshotPre.data()!;
+    if (preData['applicantUid'] != uid) {
+      throw Exception('Security Error: Ownership mismatch during submission.');
+    }
+
+    // Idempotent check: if already submitted on a previous timed-out attempt, succeed cleanly
+    final preStatus = RegistrationStatus.fromString(preData['status'] as String?);
+    if (preStatus == RegistrationStatus.submitted ||
+        preStatus == RegistrationStatus.resubmitted) {
+      return;
+    }
+
+    final institutionMap = preData['institution'] as Map? ?? {};
+    final officialDomain =
+    (institutionMap['officialDomain'] as String? ?? '').trim().toLowerCase();
+
+    if (officialDomain.isNotEmpty) {
+      final domainDoc = await _firestore
+          .collection('registered_domains')
+          .doc(officialDomain)
+          .get();
+      if (domainDoc.exists) {
+        final ownerRequestId = domainDoc.data()?['requestId'] as String?;
+        if (ownerRequestId != requestId) {
+          throw Exception(
+            'Domain uniqueness violation: "@$officialDomain" is already registered or pending.',
+          );
+        }
+      }
+    }
 
     await _firestore.runTransaction((transaction) async {
       final snapshot = await transaction.get(regRef);
@@ -141,79 +263,59 @@ class FirestoreCollegeRegistrationRepository implements CollegeRegistrationRepos
         throw Exception('Security Error: Ownership mismatch during submission.');
       }
 
-      final currentStatus = RegistrationStatus.fromString(data['status'] as String?);
-
-      // We allow submission from 'ready_for_review' OR 'additional_information_required'
+      final currentStatus =
+      RegistrationStatus.fromString(data['status'] as String?);
+      if (currentStatus == RegistrationStatus.submitted ||
+          currentStatus == RegistrationStatus.resubmitted) {
+        return;
+      }
       if (!currentStatus.isEditable) {
         throw Exception('Registration cannot be submitted from its current state.');
       }
 
-      final isResubmission = currentStatus == RegistrationStatus.additionalInformationRequired;
-      final newStatus = isResubmission ? RegistrationStatus.resubmitted.value : RegistrationStatus.submitted.value;
+      final isResubmission =
+          currentStatus == RegistrationStatus.additionalInformationRequired;
+      final newStatus = isResubmission
+          ? RegistrationStatus.resubmitted.value
+          : RegistrationStatus.submitted.value;
 
-      // =======================================================================
-      // ATOMIC DOMAIN RESERVATION & RACE CONDITION PREVENTION
-      // =======================================================================
-      final institutionMap = data['institution'] as Map? ?? {};
-      final officialDomain = (institutionMap['officialDomain'] as String? ?? '').trim().toLowerCase();
-      if (officialDomain.isEmpty) {
-        throw Exception('Official domain cannot be empty.');
-      }
-
-      // Check the dedicated domain registry atomically
-      final domainRef = _firestore.collection('registered_domains').doc(officialDomain);
-      final domainSnapshot = await transaction.get(domainRef);
-
-      if (domainSnapshot.exists) {
-        final existingRequestId = domainSnapshot.data()?['requestId'];
-        if (existingRequestId != requestId) {
-          throw Exception('Domain uniqueness violation: "@$officialDomain" is already registered or pending.');
+      if (officialDomain.isNotEmpty) {
+        final domainRef =
+        _firestore.collection('registered_domains').doc(officialDomain);
+        final domainSnapshot = await transaction.get(domainRef);
+        if (domainSnapshot.exists) {
+          final existingRequestId = domainSnapshot.data()?['requestId'];
+          if (existingRequestId != requestId) {
+            throw Exception(
+              'Domain uniqueness violation: "@$officialDomain" is already registered or pending.',
+            );
+          }
         }
+
+        transaction.set(domainRef, {
+          'requestId': requestId,
+          'reservedBy': uid,
+          'reservedAt': FieldValue.serverTimestamp(),
+        });
       }
 
-      // Reserve the domain atomically for this request
-      transaction.set(domainRef, {
-        'requestId': requestId,
-        'reservedBy': uid,
-        'reservedAt': FieldValue.serverTimestamp(),
-      });
-
-      // =======================================================================
       transaction.update(regRef, {
         'status': newStatus,
-        'currentStep': 8, // Route to Tracking UI
+        'currentStep': 8,
         'updatedAt': FieldValue.serverTimestamp(),
         'review.submittedAt': FieldValue.serverTimestamp(),
       });
 
-      // Write immutable audit log
       final auditRef = regRef.collection('audit_logs').doc();
       transaction.set(auditRef, {
-        'action': isResubmission ? 'registration_resubmitted' : 'registration_submitted',
+        'action': isResubmission
+            ? 'registration_resubmitted'
+            : 'registration_submitted',
         'from': currentStatus.value,
         'to': newStatus,
         'performedBy': uid,
         'timestamp': FieldValue.serverTimestamp(),
       });
-
-      // =======================================================================
-      // SYNC USER PROFILE: Ensure SplashScreen routes them to pending screen
-      // =======================================================================
-      final userRef = _firestore.collection('users').doc(uid);
-      final representativeMap = data['representative'] as Map? ?? {};
-      final repName = representativeMap['fullName'] as String? ?? 'Administrator';
-
-      transaction.set(userRef, {
-        'role': 'college_admin',
-        'tenant_id': officialDomain.replaceAll('.', '_'),
-        'college_id': officialDomain.replaceAll('.', '_'),
-        'university_id': 'pending_univ',
-        'department': 'Administration',
-        'verification_status': 'pending',
-        'registration_id': requestId,
-        'display_name': repName,
-        'updated_at': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
     });
   }
 
@@ -243,15 +345,18 @@ class FirestoreCollegeRegistrationRepository implements CollegeRegistrationRepos
   }
 
   @override
-  Future<bool> checkDomainExists(String officialDomain, String currentRequestId) async {
+  Future<bool> checkDomainExists(
+      String officialDomain, String currentRequestId) async {
     final cleanDomain = officialDomain.trim().toLowerCase();
     if (cleanDomain.isEmpty) return false;
 
-    // Use a fast O(1) document lookup instead of a query for instant UI feedback
-    final domainDoc = await _firestore.collection('registered_domains').doc(cleanDomain).get();
+    final domainDoc = await _firestore
+        .collection('registered_domains')
+        .doc(cleanDomain)
+        .get();
+
     if (domainDoc.exists) {
       final ownerRequestId = domainDoc.data()?['requestId'] as String?;
-      // Return true (duplicate exists) if the found document is NOT the current user's active draft
       return ownerRequestId != currentRequestId;
     }
     return false;

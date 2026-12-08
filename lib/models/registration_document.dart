@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class RegistrationDocument {
   final String documentId;
   final String type;
@@ -26,7 +28,10 @@ class RegistrationDocument {
       if (value == null) return DateTime.now();
       if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
       if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
-      if (value.runtimeType.toString() == 'Timestamp') return (value as dynamic).toDate();
+
+      // BUG FIX: Type-safe check that survives release mode obfuscation
+      if (value is Timestamp) return value.toDate();
+
       return DateTime.now();
     }
 

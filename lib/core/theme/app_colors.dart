@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  // Brand Colors
-  static const Color primary = Color(0xFF4F46E5); // Indigo Accent
-  static const Color primaryDark = Color(0xFF3730A3);
-  static const Color primaryLight = Color(0xFF818CF8);
-  static const Color secondary = Color(0xFF0EA5E9); // Sky Cyan
+  // Brand Colors (Deep Navy Academic Theme)
+  static const Color primary = Color(0xFF001F3F); // Deep Navy Blue
+  static const Color primaryDark = Color(0xFF001224); // Darker Navy
+  static const Color primaryLight = Color(0xFF335275); // Soft Navy
+  static const Color secondary = Color(0xFFD4AF37); // Academic Gold
 
   // Surface & Background (Light)
   static const Color backgroundLight = Color(0xFFF8FAFC);

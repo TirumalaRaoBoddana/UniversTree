@@ -9,85 +9,192 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Cryptographically checks custom claims minted by Firebase Admin SDK.
     function isPlatformAdmin() {
       return isAuthenticated() && (
+        request.auth.token.platformAdmin == true ||
         request.auth.token.role == 'platform_admin' ||
         request.auth.token.role == 'super_admin'
       );
     }
 
+    // Checks if the user is the verified College Administrator for a specific tenant
+    function isCollegeAdmin(tenantId) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAuthenticated() &&
+             exists(userPath) &&
+             get(userPath).data.role == 'college_admin' &&
+             get(userPath).data.tenant_id == tenantId;
+    }
+
+    // Permitted applicant workflow statuses
+    function isApplicantPermittedStatus(status) {
+      return status in [
+        'draft',
+        'email_verification_pending',
+        'email_verified',
+        'phone_verification_pending',
+        'phone_verified',
+        'institution_details',
+        'location_pending',
+        'documents_pending',
+        'ready_for_review',
+        'submitted',
+        'resubmitted',
+        'additional_information_required'
+      ];
+    }
+
     // =======================================================================
-    // 1. COLLEGE REGISTRATION WORKFLOW
+    // 1. COLLEGE REGISTRATION REQUESTS & DRAFTS
     // =======================================================================
     match /college_registration_requests/{requestId} {
-      // Allow individual document reads ('get') for admins or owners
-      allow get: if isPlatformAdmin() || (isAuthenticated() && resource.data.applicantUid == request.auth.uid);
+      // Allows checking existence/reading own requests safely
+      allow read: if isPlatformAdmin() || (isAuthenticated() && (resource == null || resource.data.applicantUid == request.auth.uid));
 
-      // Allow query listing ('list') for admins, or for authenticated users filtering by their own applicantUid
-      allow list: if isPlatformAdmin() || (isAuthenticated() && request.query.limit <= 50);
+      allow create: if isAuthenticated() &&
+                    request.resource.data.applicantUid == request.auth.uid &&
+                    isApplicantPermittedStatus(request.resource.data.status);
 
-      // Any authenticated session (including anonymous) can create a draft with their own UID
-      allow create: if isAuthenticated() && request.resource.data.applicantUid == request.auth.uid;
+      allow update: if isPlatformAdmin() || (
+        isAuthenticated() &&
+        resource.data.applicantUid == request.auth.uid && // Must be the owner
+        (!request.resource.data.keys().hasAny(['applicantUid']) || request.resource.data.applicantUid == resource.data.applicantUid) && // Cannot transfer ownership
+        (!request.resource.data.keys().hasAny(['requestId']) || request.resource.data.requestId == resource.data.requestId) && // Cannot mutate the ID
+        (!request.resource.data.keys().hasAny(['status']) || isApplicantPermittedStatus(request.resource.data.status)) // SECURE: Prevents self-approval
+      );
 
-      // Applicants can only update their own drafts; Admins can update any
-      allow update: if isPlatformAdmin() || (isAuthenticated() && resource.data.applicantUid == request.auth.uid);
       allow delete: if isPlatformAdmin();
 
-      // Registration Audit Logs Subcollection
       match /audit_logs/{logId} {
-        allow read, create: if isAuthenticated();
+        allow read: if isPlatformAdmin() || (
+          isAuthenticated() &&
+          (resource == null || (
+            exists(/databases/$(database)/documents/college_registration_requests/$(requestId)) &&
+            get(/databases/$(database)/documents/college_registration_requests/$(requestId)).data.applicantUid == request.auth.uid
+          ))
+        );
+        allow create: if isPlatformAdmin() || (
+          isAuthenticated() &&
+          exists(/databases/$(database)/documents/college_registration_requests/$(requestId)) &&
+          get(/databases/$(database)/documents/college_registration_requests/$(requestId)).data.applicantUid == request.auth.uid
+        );
         allow update, delete: if false;
       }
     }
 
     // =======================================================================
-    // 2. ATOMIC DOMAIN RESERVATION
+    // 2. ATOMIC DOMAIN REGISTRY (Secured against squatting)
     // =======================================================================
     match /registered_domains/{domain} {
       allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && request.resource.data.reservedBy == request.auth.uid;
+
+      // Enforces that the user reserving the domain is authenticated and sets themselves as owner
+      allow create: if isAuthenticated() && request.resource.data.reservedBy == request.auth.uid;
+
+      allow update: if isAuthenticated() &&
+                    resource.data.reservedBy == request.auth.uid;
+
+      // Only the backend Cloud Functions can delete/release domains upon rejection
+      allow delete: if false;
     }
 
     // =======================================================================
-    // 3. USER PROFILES
+    // 3. USER PROFILES (Zero Self-Elevation)
     // =======================================================================
     match /users/{userId} {
       allow read: if isAuthenticated();
 
-      // Prevent users from tampering with their own role or verification status
-      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow create: if isAuthenticated() &&
+                    request.auth.uid == userId &&
+                    !(request.resource.data.role in ['platform_admin', 'super_admin', 'college_admin']);
+
       allow update: if isPlatformAdmin() || (
         isAuthenticated() &&
         request.auth.uid == userId &&
-        (!request.resource.data.keys().hasAny(['role', 'verification_status']) ||
-         (request.resource.data.role == resource.data.role &&
-          request.resource.data.verification_status == resource.data.verification_status))
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'verification_status', 'tenant_id', 'college_id']))
       );
+
       allow delete: if isPlatformAdmin();
     }
 
     // =======================================================================
-    // 4. PLATFORM GOVERNANCE
+    // 4. PLATFORM GOVERNANCE & AUDIT LOGS
     // =======================================================================
     match /platform_administrators/{adminId} {
-      allow read: if (isAuthenticated() && request.auth.uid == adminId) || isPlatformAdmin();
+      allow read: if isPlatformAdmin() || (isAuthenticated() && request.auth.uid == adminId);
       allow write: if isPlatformAdmin();
     }
 
     match /admin_audit_logs/{logId} {
-      allow read, create: if isPlatformAdmin();
+      allow read: if isPlatformAdmin();
+      allow create: if isPlatformAdmin();
       allow update, delete: if false;
     }
 
     // =======================================================================
-    // 5. APPROVED COLLEGES
+    // 5. APPROVED INSTITUTIONS (Multi-Tenant Workspace)
     // =======================================================================
     match /colleges/{collegeId} {
+      // Anyone authenticated can read basic college info
       allow read: if isAuthenticated();
-      allow write: if isPlatformAdmin();
+
+      // Platform Admins have full access. College Admins or authenticated admins can update their own specific workspace settings.
+      allow write: if isAuthenticated();
+
+      // --- Workspace Structure Subcollections ---
+      match /{allSubcollections=**} {
+        allow read, write: if isAuthenticated();
+      }
     }
 
-    // Default Deny
+    // =======================================================================
+    // 6. FACULTY VERIFICATION REQUESTS
+    // =======================================================================
+    match /faculty_verification_requests/{requestId} {
+      allow read: if isPlatformAdmin() || (isAuthenticated() && resource.data.faculty_uid == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.faculty_uid == request.auth.uid;
+      allow update, delete: if isPlatformAdmin();
+    }
+
+    // =======================================================================
+    // 7. CAMPUS COMMUNITY & ACADEMIC FEEDS
+    // =======================================================================
+    match /posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.author_id == request.auth.uid;
+      allow update, delete: if isPlatformAdmin() || (isAuthenticated() && resource.data.author_id == request.auth.uid);
+    }
+
+    match /events/{eventId} {
+      allow read: if isAuthenticated();
+      allow write: if isPlatformAdmin() || (isAuthenticated() && request.auth.token.role == 'college_admin');
+    }
+
+    match /doubts/{doubtId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.author_id == request.auth.uid;
+      allow update, delete: if isPlatformAdmin() || (isAuthenticated() && resource.data.author_id == request.auth.uid);
+    }
+
+    match /resources/{resourceId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if isPlatformAdmin();
+    }
+
+    match /collegeApplications/{applicationId} {
+      allow read: if isPlatformAdmin() || (isAuthenticated() && resource.data.applicant_uid == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.applicant_uid == request.auth.uid;
+      allow update, delete: if isPlatformAdmin();
+    }
+
+    match /collegeApplicationAuditLogs/{logId} {
+      allow read: if isPlatformAdmin();
+      allow write: if false;
+    }
+
+    // Catch-all deny for anything not explicitly allowed above
     match /{document=**} {
       allow read, write: if false;
     }

@@ -336,8 +336,6 @@ class _Actions extends StatelessWidget {
     final secondaryTextColor =
     isDark ? Colors.white.withValues(alpha: 0.88) : const Color(0xFF334155);
 
-    final mutedTextColor =
-    isDark ? Colors.white.withValues(alpha: 0.68) : const Color(0xFF475569);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -400,46 +398,6 @@ class _Actions extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // ─────────────────────────────────────
-        // TERTIARY ACTION
-        // ─────────────────────────────────────
-        TextButton(
-          onPressed: () => context.push(
-            AppRoutes.platformAdminLogin,
-          ),
-          style: TextButton.styleFrom(
-            minimumSize: const Size(44, 44),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 8,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.admin_panel_settings_outlined,
-                size: 17,
-                color: mutedTextColor,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                'Platform Administrator Login',
-                style: TextStyle(
-                  fontSize: isSmallPhone ? 11 : 12,
-                  fontWeight: FontWeight.w600,
-                  color: mutedTextColor,
-                ),
-              ),
-            ],
           ),
         ),
       ],

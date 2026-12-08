@@ -30,10 +30,7 @@ abstract class AuthRepository {
     required String campusLocation,
     required String administratorName,
   });
-  Future<UserModel> signInSuperAdmin(String email, String password);
   Future<void> signOut();
-
-  // ADDED: Password reset contract
   Future<void> sendPasswordResetEmail(String email);
 }
 
@@ -73,8 +70,9 @@ class MockAuthRepository implements AuthRepository {
   Future<UserModel> signInWithEmail(String email, String password) async {
     await Future.delayed(const Duration(milliseconds: 300));
 
+    // Guard against Platform Admins attempting to use the mobile app
     if (email.contains('superadmin')) {
-      return signInSuperAdmin(email, password);
+      throw Exception('Access Denied: Platform administrators must use the dedicated web console to sign in.');
     } else if (email.contains('admin')) {
       _currentUser = UserModel(
         uid: 'u_admin_1',
@@ -126,6 +124,7 @@ class MockAuthRepository implements AuthRepository {
       profileCompleted: true,
       joinedAt: DateTime.now(),
     );
+
     return _currentUser!;
   }
 
@@ -247,32 +246,10 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<UserModel> signInSuperAdmin(String email, String password) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    _currentUser = UserModel(
-      uid: 'u_super_admin',
-      email: email,
-      displayName: 'Platform Administrator',
-      role: 'super_admin',
-      tenantId: 'platform_global',
-      collegeId: 'platform_global',
-      universityId: 'platform_global',
-      department: 'Platform Governance',
-      academicYear: 0,
-      branch: 'Governance',
-      verificationStatus: 'verified',
-      profileCompleted: true,
-      joinedAt: DateTime.now(),
-    );
-    return _currentUser!;
-  }
-
-  @override
   Future<void> signOut() async {
     _currentUser = null;
   }
 
-  // ADDED: Mock implementation for password reset
   @override
   Future<void> sendPasswordResetEmail(String email) async {
     // Simulates a network delay for sending the reset email

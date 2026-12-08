@@ -51,9 +51,8 @@ class _AuthScreenState extends State<AuthScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
 
-        if (user.isSuperAdmin) {
-          context.go(AppRoutes.platformAdminDashboard);
-        } else if (user.isCollegeAdmin) {
+        // Platform Admin routing removed. Only standard user workflows remain.
+        if (user.isCollegeAdmin) {
           context.go(AppRoutes.collegeAdminDashboard);
         } else if (user.isPending) {
           context.go(AppRoutes.facultyVerificationPending);
@@ -61,11 +60,17 @@ class _AuthScreenState extends State<AuthScreen> {
           context.go(AppRoutes.home);
         }
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Invalid credentials. Please check your email and password.';
+          // Check if the error is our strict Platform Admin rejection from the repository
+          final errorStr = e.toString();
+          if (errorStr.contains('Access Denied')) {
+            _errorMessage = 'Access Denied: Platform administrators must use the dedicated web console to sign in.';
+          } else {
+            _errorMessage = 'Invalid credentials. Please check your email and password.';
+          }
         });
       }
     }

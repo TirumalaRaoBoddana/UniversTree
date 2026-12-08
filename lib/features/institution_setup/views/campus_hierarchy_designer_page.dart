@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../models/user_model.dart';
+import '../../../repositories/firebase_auth_repository.dart';
+import '../../../routing/app_routes.dart';
+import '../../../widgets/app_button.dart';
+import '../../../widgets/app_scaffold.dart';
+import '../controllers/campus_hierarchy_designer_controller.dart';
+import '../widgets/hierarchy_progress_header.dart';
+import '../widgets/live_hierarchy_preview.dart';
+
+import 'designer_steps/step_courses.dart';
+import 'designer_steps/step_departments.dart';
+import 'designer_steps/step_sections.dart';
+import 'designer_steps/step_hod_details.dart';
+import 'designer_steps/step_invitations.dart';
+import 'designer_steps/step_review_save.dart';
+
+class CampusHierarchyDesignerPage extends StatefulWidget {
+  final String institutionId;
+
+  const CampusHierarchyDesignerPage({
+    super.key,
+    required this.institutionId,
+  });
+
+  @override
+  State<CampusHierarchyDesignerPage> createState() => _CampusHierarchyDesignerPageState();
+}
+
+class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPage> {
+  CampusHierarchyDesignerController? _controller;
+  UserModel? _currentUser;
+  bool _initializing = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _initController();
+  }
+
+  Future<void> _initController() async {
+    try {
+      final user = await FirebaseAuthRepository().getCurrentUser();
+      final targetId = widget.institutionId.isNotEmpty ? widget.institutionId : (user?.collegeId ?? '');
+
+      if (targetId.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _currentUser = user;
+            _controller = CampusHierarchyDesignerController(targetId);
+            _initializing = false;
+          });
+        }
+      } else {
+        if (mounted) setState(() => _initializing = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _initializing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _showMobilePreviewModal(BuildContext context, String collegeName) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return ChangeNotifierProvider.value(
+          value: _controller!,
+          child: Container(
+            height: MediaQuery.of(context).size.height * 0.82,
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark ? AppColors.surfaceDark : Colors.white,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 12, bottom: 8),
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(100)),
+                ),
+                Expanded(
+                  child: LiveHierarchyPreview(institutionName: collegeName, isMobile: true),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_initializing) {
+      return const AppScaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_controller == null) {
+      return AppScaffold(
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('Could not resolve campus identity.'),
+              const SizedBox(height: 16),
+              AppButton(
+                label: 'Sign Out',
+                onPressed: () => context.go(AppRoutes.welcome),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final collegeName = _currentUser?.displayName ?? 'Campus Institution';
+
+    return ChangeNotifierProvider.value(
+      value: _controller!,
+      child: Consumer<CampusHierarchyDesignerController>(
+        builder: (context, controller, child) {
+          return AppScaffold(
+            maxWidth: 1280, // Executive widescreen canvas
+            appBar: AppBar(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Campus Hierarchy Designer', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text(
+                    collegeName,
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight, fontWeight: FontWeight.normal),
+                  ),
+                ],
+              ),
+              automaticallyImplyLeading: false,
+              actions: [
+                // Live Hierarchy Preview Icon-Only Button
+                IconButton(
+                  icon: const Icon(Icons.account_tree_rounded, size: 20, color: AppColors.primary),
+                  tooltip: 'Live Hierarchy Preview',
+                  onPressed: () => _showMobilePreviewModal(context, collegeName),
+                ),
+                // Save Draft Icon-Only Button
+                IconButton(
+                  icon: const Icon(Icons.save_outlined, size: 20, color: AppColors.primary),
+                  tooltip: 'Save Draft',
+                  onPressed: () => controller.saveDraft(),
+                ),
+                // Exit Icon-Only Button
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.textSecondaryLight),
+                  tooltip: 'Exit Designer',
+                  onPressed: () => context.go(AppRoutes.welcome),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 800;
+
+                return Column(
+                  children: [
+                    // Sleek Modern Stepper Bar
+                    const HierarchyProgressHeader(),
+
+                    Expanded(
+                      child: isWide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Left Panel (58%): Configuration Forms
+                                Expanded(
+                                  flex: 58,
+                                  child: _buildCurrentStepView(controller),
+                                ),
+                                const SizedBox(width: 16),
+                                // Right Panel (42%): Real-Time Interactive Tree Preview
+                                Expanded(
+                                  flex: 42,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 8.0, top: 16.0, bottom: 16.0),
+                                    child: LiveHierarchyPreview(institutionName: collegeName),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : _buildCurrentStepView(controller),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCurrentStepView(CampusHierarchyDesignerController controller) {
+    switch (controller.currentStep) {
+      case 0:
+        return StepCourses(onNext: () => controller.setStep(1));
+      case 1:
+        return StepDepartments(onNext: () => controller.setStep(2), onBack: () => controller.setStep(0));
+      case 2:
+        return StepSections(onNext: () => controller.setStep(3), onBack: () => controller.setStep(1));
+      case 3:
+        return StepHodDetails(onNext: () => controller.setStep(4), onBack: () => controller.setStep(2));
+      case 4:
+        return StepInvitations(onNext: () => controller.setStep(5), onBack: () => controller.setStep(3));
+      case 5:
+        return StepReviewSave(onBack: () => controller.setStep(4));
+      default:
+        return StepCourses(onNext: () => controller.setStep(1));
+    }
+  }
+}

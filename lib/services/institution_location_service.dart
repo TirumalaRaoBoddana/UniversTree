@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart'; // <-- Add this import for debugPrint
 import 'package:http/http.dart' as http;
 import '../core/config/maps_config.dart';
 import '../models/institution_location.dart';
@@ -53,25 +52,19 @@ class InstitutionLocationService {
             );
           }).toList();
         } else {
-          debugPrint('================ GOOGLE PLACES HTTP ERROR ================');
-          debugPrint('Status Code: ${response.statusCode}');
-          debugPrint('Body: ${response.body}');
-          debugPrint('==========================================================');
+          // 🌟 FIX 3: Throws error so the UI handles it
+          throw Exception('Google Maps API Error: ${response.statusCode} - ${response.body}');
         }
       } catch (e) {
-        debugPrint('================ PLACES EXCEPTION ================');
-        debugPrint(e.toString());
-        debugPrint('==================================================');
+        throw Exception('Location Service Error: $e');
       }
     }
-
     return results;
   }
 
   /// Retrieves selected Google Place Details and extracts geocoded address components
   Future<InstitutionLocation?> getPlaceDetails(String placeId) async {
     final apiKey = MapsConfig.apiKey;
-
     if (apiKey.isEmpty || apiKey == 'your_google_maps_api_key_here') {
       return null;
     }
@@ -86,12 +79,12 @@ class InstitutionLocationService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final result = Map<String, dynamic>.from(data['result'] ?? {});
         return parsePlaceResult(result, placeId);
+      } else {
+        throw Exception('Google Maps API Error: ${response.statusCode} - ${response.body}');
       }
     } catch (e) {
-      debugPrint('Place Details Error: ${e.toString()}');
+      throw Exception('Place Details Error: $e');
     }
-
-    return null;
   }
 
   /// Dedicated address-component mapping function strictly mapping Google Places types

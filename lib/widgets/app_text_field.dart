@@ -3,19 +3,23 @@ import 'package:flutter/services.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 
-class AppTextField extends StatelessWidget {
+class AppTextField extends StatefulWidget {
   final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final String? initialValue;
   final String? label;
   final String? hint;
   final String? errorText;
   final bool obscureText;
   final bool? enabled;
+  final bool autofocus;
   final TextInputType keyboardType;
   final TextInputAction? textInputAction;
   final List<TextInputFormatter>? inputFormatters;
   final dynamic prefixIcon;
   final dynamic suffixIcon;
   final ValueChanged<String>? onChanged;
+  final GestureTapCallback? onTap;
   final int maxLines;
   final int? maxLength;
   final TextAlign textAlign;
@@ -23,21 +27,64 @@ class AppTextField extends StatelessWidget {
   const AppTextField({
     super.key,
     this.controller,
+    this.focusNode,
+    this.initialValue,
     this.label,
     this.hint,
     this.errorText,
     this.obscureText = false,
     this.enabled,
+    this.autofocus = false,
     this.keyboardType = TextInputType.text,
     this.textInputAction,
     this.inputFormatters,
     this.prefixIcon,
     this.suffixIcon,
     this.onChanged,
+    this.onTap,
     this.maxLines = 1,
     this.maxLength,
     this.textAlign = TextAlign.start,
   });
+
+  @override
+  State<AppTextField> createState() => _AppTextFieldState();
+}
+
+class _AppTextFieldState extends State<AppTextField> {
+  TextEditingController? _internalController;
+  FocusNode? _internalFocusNode;
+
+  TextEditingController get _effectiveController => widget.controller ?? _internalController!;
+  FocusNode get _effectiveFocusNode => widget.focusNode ?? _internalFocusNode!;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.controller == null) {
+      _internalController = TextEditingController(text: widget.initialValue ?? '');
+    }
+    if (widget.focusNode == null) {
+      _internalFocusNode = FocusNode();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AppTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller == null && widget.initialValue != oldWidget.initialValue && widget.initialValue != null) {
+      if (!_effectiveFocusNode.hasFocus && _effectiveController.text != widget.initialValue) {
+        _effectiveController.text = widget.initialValue!;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _internalController?.dispose();
+    _internalFocusNode?.dispose();
+    super.dispose();
+  }
 
   Widget? _buildIcon(dynamic icon, Color defaultColor) {
     if (icon == null) return null;
@@ -56,9 +103,9 @@ class AppTextField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (label != null) ...[
+        if (widget.label != null) ...[
           Text(
-            label!,
+            widget.label!,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -68,34 +115,36 @@ class AppTextField extends StatelessWidget {
           AppSpacing.verticalXs,
         ],
         TextField(
-          controller: controller,
-          enabled: enabled,
-          obscureText: obscureText,
-          keyboardType: keyboardType,
-          textInputAction: textInputAction,
-          inputFormatters: inputFormatters,
-          maxLines: obscureText ? 1 : maxLines,
-          maxLength: maxLength,
-          textAlign: textAlign,
-          onChanged: onChanged,
+          controller: _effectiveController,
+          focusNode: _effectiveFocusNode,
+          enabled: widget.enabled,
+          autofocus: widget.autofocus,
+          obscureText: widget.obscureText,
+          keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
+          inputFormatters: widget.inputFormatters,
+          maxLines: widget.obscureText ? 1 : widget.maxLines,
+          maxLength: widget.maxLength,
+          textAlign: widget.textAlign,
+          onChanged: widget.onChanged,
+          onTap: widget.onTap,
           style: TextStyle(
             fontSize: 14,
             color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
           ),
           decoration: InputDecoration(
-            hintText: hint,
+            hintText: widget.hint,
             hintStyle: TextStyle(
               fontSize: 14,
               color: isDark ? AppColors.textMutedDark : AppColors.textMutedLight,
             ),
-            errorText: errorText,
-            // Custom Amber Error Text
+            errorText: widget.errorText,
             errorStyle: const TextStyle(
               color: AppColors.warning,
               fontWeight: FontWeight.w500,
             ),
-            prefixIcon: _buildIcon(prefixIcon, iconColor),
-            suffixIcon: _buildIcon(suffixIcon, iconColor),
+            prefixIcon: _buildIcon(widget.prefixIcon, iconColor),
+            suffixIcon: _buildIcon(widget.suffixIcon, iconColor),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
               vertical: AppSpacing.sm + 4,
@@ -115,7 +164,6 @@ class AppTextField extends StatelessWidget {
                 width: 1.5,
               ),
             ),
-            // Custom Amber Error Borders
             errorBorder: OutlineInputBorder(
               borderRadius: AppRadius.borderMd,
               borderSide: const BorderSide(

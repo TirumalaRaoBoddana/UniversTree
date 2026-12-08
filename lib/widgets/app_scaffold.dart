@@ -23,12 +23,13 @@ class AppScaffold extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
+      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
       appBar: appBar,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Container(
+            child: Material(
               color: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
               child: body,
             ),

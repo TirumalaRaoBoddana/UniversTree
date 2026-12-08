@@ -1,7 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-import 'package:http/http.dart' as http;
 import 'package:mailer/mailer.dart';
 import '../core/config/smtp_config.dart';
 import '../core/validators/email_domain_validator.dart';
@@ -24,17 +21,18 @@ class EmailDeliverabilityResult {
 
   bool get isDeliverable =>
       status == EmailDeliverabilityStatus.deliverable ||
-      status == EmailDeliverabilityStatus.unknown;
+          status == EmailDeliverabilityStatus.unknown;
 
   bool get isRejected => status == EmailDeliverabilityStatus.rejected;
 }
 
 class SmtpService {
-  /// Synchronously checks domain MX records, disposable providers, and mailbox existence before OTP dispatch.
-  static Future<EmailDeliverabilityResult> checkDeliverability(String recipientEmail) async {
+  /// Instantly checks domain syntax and disposable providers before OTP dispatch.
+  static Future<EmailDeliverabilityResult> checkDeliverability(
+      String recipientEmail) async {
     final email = recipientEmail.trim().toLowerCase();
 
-    // 1. Strict Syntax & Personal Provider Check
+    // 1. Strict Syntax & Personal Provider Check (Instant Local Validation)
     final domainValidation = EmailDomainValidator.validate(email);
     if (!domainValidation.isValid) {
       return EmailDeliverabilityResult(
@@ -44,168 +42,13 @@ class SmtpService {
       );
     }
 
-    final domain = domainValidation.domain;
-    String primaryMxHost = '';
-
-    // 2. DNS MX Record Lookup Check via Google Public DNS REST API
-    try {
-      final dnsUrl = Uri.parse('https://dns.google/resolve?name=${Uri.encodeComponent(domain)}&type=MX');
-      final dnsResponse = await http.get(dnsUrl).timeout(const Duration(seconds: 5));
-
-      if (dnsResponse.statusCode == 200) {
-        final dnsData = jsonDecode(dnsResponse.body) as Map<String, dynamic>;
-        final status = dnsData['Status'] as int? ?? -1;
-        final answer = dnsData['Answer'] as List? ?? [];
-
-        if (status != 0 || answer.isEmpty) {
-          return EmailDeliverabilityResult(
-            status: EmailDeliverabilityStatus.rejected,
-            message:
-                'The domain "@$domain" has no active mail servers (MX records). Emails cannot be delivered to this address.',
-          );
-        }
-
-        // Extract primary MX host
-        final firstRecord = answer.first as Map? ?? {};
-        final rawData = firstRecord['data'] as String? ?? '';
-        final parts = rawData.trim().split(RegExp(r'\s+'));
-        primaryMxHost = (parts.length >= 2 ? parts.last : rawData).replaceAll(RegExp(r'\.$'), '');
-      }
-    } catch (_) {
-      // Failover to REST probe
-    }
-
-    // 3. Real-Time Mailbox Deliverability Check via Open Kickbox Verification API
-    try {
-      final kickboxUrl = Uri.parse('https://open.kickbox.com/v1/verify?email=${Uri.encodeComponent(email)}');
-      final kickboxResponse = await http.get(kickboxUrl).timeout(const Duration(seconds: 5));
-
-      if (kickboxResponse.statusCode == 200) {
-        final kickboxData = jsonDecode(kickboxResponse.body) as Map<String, dynamic>;
-        final result = kickboxData['result'] as String? ?? '';
-        final reason = kickboxData['reason'] as String? ?? '';
-        final isDisposable = kickboxData['disposable'] as bool? ?? false;
-
-        if (isDisposable) {
-          return EmailDeliverabilityResult(
-            status: EmailDeliverabilityStatus.rejected,
-            message: 'Disposable or temporary email addresses cannot be used for official college registration.',
-          );
-        }
-
-        if (result.toLowerCase() == 'undeliverable' || reason.toLowerCase() == 'rejected_email') {
-          return EmailDeliverabilityResult(
-            status: EmailDeliverabilityStatus.rejected,
-            message:
-                'The mailbox "$email" does not exist on the institution mail server. Please check for typos in Step 1.',
-          );
-        }
-      }
-    } catch (_) {}
-
-    // 4. Secondary Real-Time Mailbox Existence REST Probe (PingUtil API)
-    try {
-      final evaUrl = Uri.parse('https://api.eva.pingutil.com/email?address=${Uri.encodeComponent(email)}');
-      final evaResponse = await http.get(evaUrl).timeout(const Duration(seconds: 5));
-
-      if (evaResponse.statusCode == 200) {
-        final evaData = jsonDecode(evaResponse.body) as Map<String, dynamic>;
-        final data = evaData['data'] as Map? ?? {};
-        final isDeliverable = data['deliverable'] as bool? ?? true;
-        final isDisposable = data['disposable'] as bool? ?? false;
-
-        if (isDisposable) {
-          return EmailDeliverabilityResult(
-            status: EmailDeliverabilityStatus.rejected,
-            message: 'Disposable or temporary email addresses cannot be used for official college registration.',
-          );
-        }
-
-        if (!isDeliverable) {
-          return EmailDeliverabilityResult(
-            status: EmailDeliverabilityStatus.rejected,
-            message:
-                'The mailbox "$email" does not exist or cannot accept emails. Please check for typos in Step 1.',
-          );
-        }
-      }
-    } catch (_) {}
-
-    // 5. Socket Direct SMTP Handshake Probe (RCPT TO) for Native Platforms
-    if (primaryMxHost.isNotEmpty) {
-      try {
-        final socketProbe = await _probeSmtpRcptTo(primaryMxHost, email);
-        if (socketProbe != null && socketProbe.isRejected) {
-          return socketProbe;
-        }
-      } catch (_) {}
-    }
-
+    // 2. We skip the heavy HTTP API and TCP probes.
+    // If the mailbox doesn't exist, the actual `send()` method below
+    // will throw an exception much faster than sequential API polling.
     return const EmailDeliverabilityResult(
       status: EmailDeliverabilityStatus.deliverable,
-      message: 'Recipient domain and mail server accepted.',
+      message: 'Valid format',
     );
-  }
-
-  /// Performs a direct SMTP TCP socket handshake (EHLO -> MAIL FROM -> RCPT TO) against the MX server.
-  static Future<EmailDeliverabilityResult?> _probeSmtpRcptTo(String mxHost, String recipientEmail) async {
-    Socket? socket;
-    try {
-      socket = await Socket.connect(mxHost, 25, timeout: const Duration(seconds: 4));
-      
-      final completer = Completer<String>();
-      socket.listen((List<int> data) {
-        final response = String.fromCharCodes(data);
-        if (!completer.isCompleted) completer.complete(response);
-      });
-
-      // 1. Read Banner (220)
-      final banner = await completer.future.timeout(const Duration(seconds: 3));
-      if (!banner.startsWith('220')) {
-        await socket.close();
-        return null;
-      }
-
-      // 2. Send EHLO
-      socket.write('EHLO universtree.app\r\n');
-      await Future.delayed(const Duration(milliseconds: 300));
-
-      // 3. Send MAIL FROM
-      socket.write('MAIL FROM:<noreply@universtree.app>\r\n');
-      await Future.delayed(const Duration(milliseconds: 300));
-
-      // 4. Send RCPT TO
-      final rcptCompleter = Completer<String>();
-      socket.listen((List<int> data) {
-        final response = String.fromCharCodes(data);
-        if (!rcptCompleter.isCompleted) rcptCompleter.complete(response);
-      });
-
-      socket.write('RCPT TO:<$recipientEmail>\r\n');
-      final rcptResponse = await rcptCompleter.future.timeout(const Duration(seconds: 3));
-
-      await socket.close();
-
-      // Check for SMTP 550/551/552/553 (User unknown / Mailbox does not exist)
-      if (rcptResponse.startsWith('550') ||
-          rcptResponse.startsWith('551') ||
-          rcptResponse.startsWith('552') ||
-          rcptResponse.startsWith('553') ||
-          rcptResponse.contains('5.1.1') ||
-          rcptResponse.toLowerCase().contains('user unknown') ||
-          rcptResponse.toLowerCase().contains('no such user')) {
-        return EmailDeliverabilityResult(
-          status: EmailDeliverabilityStatus.rejected,
-          message:
-              'The mailbox "$recipientEmail" does not exist on the institution mail server. Please check for typos and enter your correct email in Step 1.',
-        );
-      }
-    } catch (_) {
-      try {
-        await socket?.close();
-      } catch (_) {}
-    }
-    return null;
   }
 
   /// Sends an official HTML OTP verification email over TLS/SSL SMTP connection.
@@ -218,10 +61,8 @@ class SmtpService {
     String? customUsername,
     String? customPassword,
   }) async {
-    final deliverability = await checkDeliverability(recipientEmail);
-    if (deliverability.isRejected) {
-      return false;
-    }
+
+    // DELIVERABILITY CHECK REMOVED: Controller handles this validation.
 
     final smtpServer = SmtpConfig.getSmtpServer(
       host: customHost ?? SmtpConfig.host,
@@ -269,14 +110,17 @@ class SmtpService {
     final message = Message()
       ..from = Address(SmtpConfig.fromEmail, SmtpConfig.fromName)
       ..recipients.add(recipientEmail)
-      ..subject = '[UNIVERSTREE] Official Institution Registration Verification Code'
+      ..subject =
+          '[UNIVERSTREE] Official Institution Registration Verification Code'
       ..html = htmlBody;
 
     try {
       final sendReport = await send(message, smtpServer);
       return sendReport.toString().isNotEmpty;
-    } catch (_) {
-      return false;
+    } on MailerException catch (e) {
+      throw Exception('SMTP Server rejected connection: ${e.message}');
+    } catch (e) {
+      throw Exception('Email delivery failed: $e');
     }
   }
 }

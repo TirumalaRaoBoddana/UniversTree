@@ -7,8 +7,6 @@ class DocumentUploadService {
   final FirebaseStorage _storage = FirebaseStorage.instance;
 
   static const List<String> allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
-
-  // 🌟 FIX 1: Max file size reduced to 3 MB
   static const int maxFileSizeBytes = 3 * 1024 * 1024;
 
   void _validateFile(PlatformFile file) {
@@ -21,18 +19,14 @@ class DocumentUploadService {
     }
   }
 
-  // 🌟 FIX 2: Safe extension parsing to prevent RangeError crashes
   String _sanitizeFileName(String fileName) {
     final lastDotIndex = fileName.lastIndexOf('.');
     if (lastDotIndex == -1) {
-      // File has no extension
       return fileName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     }
-
     final namePart = fileName.substring(0, lastDotIndex);
     final extPart = fileName.substring(lastDotIndex);
     final safeName = namePart.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-
     return '$safeName$extPart';
   }
 
@@ -49,22 +43,17 @@ class DocumentUploadService {
     );
 
     if (result == null || result.files.isEmpty) return null;
-
     final file = result.files.first;
     _validateFile(file);
 
     final safeFileName = _sanitizeFileName(file.name);
     final documentId = 'DOC-${DateTime.now().millisecondsSinceEpoch}';
 
-    // Enforced Secure Storage Path
     final storagePath = 'college_registration_requests/$requestId/documents/$documentId/$safeFileName';
-
     final ext = safeFileName.split('.').last.toLowerCase();
     final contentType = ext == 'pdf' ? 'application/pdf' : 'image/$ext';
 
     final ref = _storage.ref().child(storagePath);
-
-    // SECURITY PATCH: Explicitly append customMetadata so Firebase Storage Rules can verify ownership
     final metadata = SettableMetadata(
       contentType: contentType,
       customMetadata: {
@@ -73,7 +62,6 @@ class DocumentUploadService {
     );
 
     UploadTask uploadTask;
-
     if (file.bytes != null) {
       uploadTask = ref.putData(file.bytes!, metadata);
     } else if (file.path != null) {
@@ -84,19 +72,16 @@ class DocumentUploadService {
 
     if (onProgress != null) {
       uploadTask.snapshotEvents.listen((event) {
-        switch (event.state) {
-          case TaskState.running:
-            final progress = event.bytesTransferred / event.totalBytes;
-            onProgress(progress);
-            break;
-          case TaskState.error:
-            throw Exception('Storage upload failed due to network or permission issues.');
-          default:
-            break;
+        if (event.state == TaskState.running) {
+          final progress = event.bytesTransferred / event.totalBytes;
+          onProgress(progress);
         }
+        // 🌟 FIX 1: Removed manual throw Exception inside listener.
+        // await uploadTask below handles it safely.
       });
     }
 
+    // This will safely throw a FirebaseException to the controller if storage rules block it
     await uploadTask;
 
     return RegistrationDocument(

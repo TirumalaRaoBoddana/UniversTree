@@ -27,6 +27,8 @@ dependencies:
   flutter_dotenv: ^5.2.1
   google_maps_flutter: ^2.10.0
   shared_preferences: ^2.5.6
+  cloud_functions: ^5.6.2
+  uuid: ^4.6.0
 
 dev_dependencies:
   flutter_test:
@@ -37,3 +39,4 @@ flutter:
   uses-material-design: true
   assets:
     - .env
+    - assets/images/logo.png

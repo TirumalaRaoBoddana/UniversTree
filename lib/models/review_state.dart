@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'college_application_model.dart' show ReviewChecklistModel;
 
 class ReviewState {
@@ -23,11 +24,15 @@ class ReviewState {
 
   factory ReviewState.fromMap(Map<String, dynamic>? map) {
     if (map == null) return const ReviewState();
+
     DateTime? parseDateTime(dynamic value) {
       if (value == null) return null;
       if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
       if (value is String) return DateTime.tryParse(value);
-      if (value.runtimeType.toString() == 'Timestamp') return (value as dynamic).toDate();
+
+      // BUG FIX: Type-safe check that survives release mode obfuscation
+      if (value is Timestamp) return value.toDate();
+
       return null;
     }
 

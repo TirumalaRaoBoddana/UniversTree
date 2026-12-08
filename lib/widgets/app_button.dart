@@ -12,6 +12,7 @@ class AppButton extends StatelessWidget {
   final bool isLoading;
   final bool isFullWidth;
   final double? height;
+  final double borderRadius;
 
   const AppButton({
     super.key,
@@ -22,6 +23,7 @@ class AppButton extends StatelessWidget {
     this.isLoading = false,
     this.isFullWidth = false,
     this.height = 50.0,
+    this.borderRadius = 14.0,
   });
 
   @override
@@ -79,7 +81,7 @@ class AppButton extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           height: buttonHeight,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(borderRadius),
             gradient: enabled
                 ? const LinearGradient(
               colors: [AppColors.primary, AppColors.primaryDark],
@@ -102,7 +104,7 @@ class AppButton extends StatelessWidget {
             color: Colors.transparent,
             child: InkWell(
               onTap: isLoading ? null : onPressed,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(borderRadius),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Center(
@@ -133,7 +135,7 @@ class AppButton extends StatelessWidget {
             foregroundColor: isDark ? AppColors.primaryLight : AppColors.primary,
             elevation: 0,
             minimumSize: Size(isFullWidth ? double.infinity : 0, buttonHeight),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
             padding: const EdgeInsets.symmetric(horizontal: 20),
           ),
           child: childContent,
@@ -150,7 +152,7 @@ class AppButton extends StatelessWidget {
               width: 1.2,
             ),
             minimumSize: Size(isFullWidth ? double.infinity : 0, buttonHeight),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
             padding: const EdgeInsets.symmetric(horizontal: 20),
           ),
           child: childContent,
@@ -163,7 +165,7 @@ class AppButton extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: isDark ? AppColors.primaryLight : AppColors.primary,
             minimumSize: Size(isFullWidth ? double.infinity : 0, buttonHeight),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
             padding: const EdgeInsets.symmetric(horizontal: 16),
           ),
           child: childContent,

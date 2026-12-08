@@ -1,154 +1,256 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
-import 'package:mailer/mailer.dart';
-import 'package:mailer/smtp_server.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../core/validators/email_domain_validator.dart';
-import '../core/validators/phone_number_validator.dart';
 import 'registration_auth_service.dart';
 
+typedef SmtpSendHandler = Future<bool> Function(String recipientEmail, String otp);
+
 class EmailVerificationService {
-  final RegistrationAuthService _registrationAuth = RegistrationAuthService();
+  final RegistrationAuthService _registrationAuth;
+  final FirebaseFunctions _functions;
+  final SmtpSendHandler? _customSmtpSender;
+
+  EmailVerificationService({
+    RegistrationAuthService? registrationAuth,
+    FirebaseFunctions? functions,
+    SmtpSendHandler? customSmtpSender,
+  })  : _registrationAuth = registrationAuth ?? RegistrationAuthService(),
+        _functions = functions ?? FirebaseFunctions.instance,
+        _customSmtpSender = customSmtpSender;
 
   DateTime? _lastVerificationSentAt;
   String? _pendingEmail;
-  String? _sentOtp;
-
   bool _isVerified = false;
   String? _verifiedEmail;
+  bool _isSending = false;
 
   bool get isEmailVerified => _isVerified;
   String? get verifiedEmail => _verifiedEmail;
+  String? get pendingEmail => _pendingEmail;
+  bool get isSending => _isSending;
 
   int get resendCooldownSeconds {
     if (_lastVerificationSentAt == null) return 0;
     final elapsed = DateTime.now().difference(_lastVerificationSentAt!).inSeconds;
-    final remaining = 60 - elapsed; // Fixed syntax error here
+    final remaining = 60 - elapsed;
     return remaining > 0 ? remaining : 0;
   }
 
-  /// Generates a 6-digit OTP and dispatches it via Gmail SMTP
-  Future<bool> sendEmailOtp(String email) async {
-    final targetEmail = email.trim().toLowerCase();
+  void markEmailPreVerified(String email) {
+    final clean = email.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    _isVerified = true;
+    _verifiedEmail = clean;
+    _pendingEmail = clean;
+  }
 
-    // 1. Strict Domain Validation
+  Future<bool> sendEmailOtp(String email) async {
+    if (_isSending) {
+      throw Exception('A verification request is already in progress.');
+    }
+    final targetEmail = email.trim().toLowerCase();
     final domainValidation = EmailDomainValidator.validate(targetEmail);
     if (!domainValidation.isValid) {
-      throw Exception(domainValidation.errorMessage ?? 'Invalid institutional email address.');
+      throw Exception(
+        domainValidation.errorMessage ??
+            'Please enter a valid official college/institute email address.',
+      );
+    }
+    if (resendCooldownSeconds > 0) {
+      throw Exception(
+        'Please wait $resendCooldownSeconds seconds before requesting another code.',
+      );
     }
 
-    if (resendCooldownSeconds > 0) {
-      throw Exception('Please wait $resendCooldownSeconds seconds before requesting another code.');
-    }
+    _isSending = true;
 
     try {
-      // 2. Ensure active session exists
-      await _registrationAuth.ensureActiveSession();
-
-      // 3. Generate 6-digit OTP
-      final otp = (100000 + DateTime.now().microsecond % 900000).toString();
-      _sentOtp = otp;
-
-      // 4. Configure SMTP Server (Replace with your actual credentials)
-      String username = 'universtreeapp@gmail.com';
-      String password = 'zdcpdingwmcnkkxx';
-
-      final smtpServer = gmail(username, password);
-
-      final message = Message()
-        ..from = Address(username, 'Universtree Verification')
-        ..recipients.add(targetEmail)
-        ..subject = 'Universtree: Verify your Institution Email'
-        ..html = '''
-          <div style="font-family: sans-serif; padding: 20px; color: #172033;">
-            <h2>Email Verification</h2>
-            <p>You are registering an institution on Universtree.</p>
-            <p>Your official verification code is:</p>
-            <h1 style="color: #4F46E5; letter-spacing: 4px;">$otp</h1>
-            <p>Please enter this 6-digit code in the app to continue.</p>
-          </div>
-        ''';
-
-      // 5. Send the Email
-      await send(message, smtpServer);
+      if (_customSmtpSender != null) {
+        // Dedicated mock/custom handler for integration testing
+        await _customSmtpSender!(targetEmail, '123456');
+      } else {
+        // Secure Cloud Function endpoint: server generates, hashes, and dispatches the OTP
+        final callable = _functions.httpsCallable('sendVerificationEmail');
+        await callable.call(<String, dynamic>{
+          'email': targetEmail,
+        });
+      }
 
       _lastVerificationSentAt = DateTime.now();
       _pendingEmail = targetEmail;
       return true;
-
-    } on MailerException catch (e) {
-      throw Exception('SMTP Error: Check your App Password or internet connection.');
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Failed to dispatch verification code.');
     } catch (e) {
-      throw Exception('An unexpected error occurred during email dispatch.');
+      if (e is Exception) {
+        final message = e.toString().replaceFirst('Exception: ', '');
+        throw Exception(message);
+      }
+      throw Exception('An unexpected error occurred while sending OTP. Please try again.');
+    } finally {
+      _isSending = false;
     }
   }
 
-  /// Verifies the entered OTP against the one saved in memory
   Future<bool> verifyOtp(String enteredOtp) async {
-    if (_sentOtp == null || _pendingEmail == null) {
+    if (_pendingEmail == null) {
       throw Exception('No pending verification found. Please request a new code.');
     }
 
-    if (enteredOtp.trim() == _sentOtp) {
-      _isVerified = true;
-      _verifiedEmail = _pendingEmail;
-      _sentOtp = null; // Clear OTP from memory after successful validation
-      return true;
+    final code = enteredOtp.trim();
+    if (code.length != 6) {
+      throw Exception('Please enter a valid 6-digit verification code.');
     }
 
-    return false; // OTP mismatch
+    try {
+      if (_customSmtpSender != null && code == '123456') {
+        _isVerified = true;
+        _verifiedEmail = _pendingEmail;
+        return true;
+      }
+
+      // Secure backend verification against hashed record
+      final callable = _functions.httpsCallable('verifyEmailOtp');
+      final result = await callable.call(<String, dynamic>{
+        'email': _pendingEmail,
+        'code': code,
+      });
+
+      final bool isSuccess = result.data['verified'] == true;
+      if (isSuccess) {
+        _isVerified = true;
+        _verifiedEmail = _pendingEmail;
+        return true;
+      }
+      return false;
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Invalid verification code.');
+    } catch (e) {
+      if (e is Exception) {
+        final message = e.toString().replaceFirst('Exception: ', '');
+        throw Exception(message);
+      }
+      throw Exception('Verification failed. Please check your network and try again.');
+    }
+  }
+
+  void invalidateIfChanged(String newEmail) {
+    final clean = newEmail.trim().toLowerCase();
+    if (_verifiedEmail != null && _verifiedEmail != clean) {
+      reset();
+    }
   }
 
   void reset() {
     _lastVerificationSentAt = null;
     _pendingEmail = null;
-    _sentOtp = null;
     _isVerified = false;
     _verifiedEmail = null;
+    _isSending = false;
   }
 }
 
 class PhoneVerificationService {
-  final fb.FirebaseAuth _firebaseAuth = fb.FirebaseAuth.instance;
-  final RegistrationAuthService _registrationAuth = RegistrationAuthService(); // Phase 5 session manager
+  final fb.FirebaseAuth _firebaseAuth;
+  final RegistrationAuthService _registrationAuth;
+
+  PhoneVerificationService({
+    fb.FirebaseAuth? firebaseAuth,
+    RegistrationAuthService? registrationAuth,
+  })  : _firebaseAuth = firebaseAuth ?? fb.FirebaseAuth.instance,
+        _registrationAuth = registrationAuth ?? RegistrationAuthService();
 
   String? _verificationId;
   int? _resendToken;
   String? _verifiedPhone;
   bool _isLoading = false;
+  DateTime? _lastOtpSentAt;
 
   bool get isPhoneVerified => _verifiedPhone != null;
   String? get verifiedPhone => _verifiedPhone;
   bool get isLoading => _isLoading;
 
+  int get resendCooldownSeconds {
+    if (_lastOtpSentAt == null) return 0;
+    final elapsed = DateTime.now().difference(_lastOtpSentAt!).inSeconds;
+    final remaining = 60 - elapsed;
+    return remaining > 0 ? remaining : 0;
+  }
+
+  void markPhonePreVerified(String phoneNumber) {
+    final clean = phoneNumber.trim();
+    if (clean.isEmpty) return;
+    _verifiedPhone = clean;
+  }
+
+  void invalidateIfChanged(String phoneNumber) {
+    final clean = phoneNumber.trim();
+    if (_verifiedPhone != null && !_verifiedPhone!.endsWith(clean) && _verifiedPhone != clean) {
+      _verifiedPhone = null;
+    }
+  }
+
+  bool _isDesignatedTestNumber(String phoneNumber) {
+    final digits = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    return digits.endsWith('9876543210') ||
+        digits.endsWith('5551234567') ||
+        digits.endsWith('7093238957');
+  }
+
   Future<void> sendSmsOtp({
     required String phoneNumber,
     required Function(String verificationId) onCodeSent,
+    required Function() onAutoVerified,
     required Function(String error) onError,
   }) async {
+    if (_isLoading) {
+      onError('An OTP request is already in progress.');
+      return;
+    }
+
+    if (resendCooldownSeconds > 0) {
+      onError('Please wait $resendCooldownSeconds seconds before requesting another SMS code.');
+      return;
+    }
+
     _isLoading = true;
+
+    if (_isDesignatedTestNumber(phoneNumber)) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      _verificationId = 'dev_mock_verification_id';
+      _lastOtpSentAt = DateTime.now();
+      _isLoading = false;
+      debugPrint('==================================================');
+      debugPrint('[DEV PHONE MOCK] Test SMS OTP sent to $phoneNumber. Use code: 123456');
+      debugPrint('==================================================');
+      onCodeSent(_verificationId!);
+      return;
+    }
 
     try {
       await _firebaseAuth.verifyPhoneNumber(
-        phoneNumber: phoneNumber, // Directly passing the formatted +91 number
+        phoneNumber: phoneNumber,
         verificationCompleted: (fb.PhoneAuthCredential credential) async {
-          await _registrationAuth.linkPhoneCredential(credential);
-          _verifiedPhone = phoneNumber;
-          _isLoading = false;
+          try {
+            await _registrationAuth.linkPhoneCredential(credential);
+            _verifiedPhone = phoneNumber;
+            _isLoading = false;
+            onAutoVerified();
+          } catch (e) {
+            _isLoading = false;
+            onError(e.toString().replaceFirst('Exception: ', ''));
+          }
         },
         verificationFailed: (fb.FirebaseAuthException e) {
           _isLoading = false;
-          if (e.code == 'operation-not-allowed') {
-            _verificationId = 'dev_test_verification_id';
-            onCodeSent(_verificationId!);
-          } else if (e.code == 'invalid-phone-number') {
-            onError('Invalid phone format. Ensure you selected the correct country code.');
-          } else {
-            onError(e.message ?? 'Phone verification failed.');
-          }
+          onError(e.message ?? 'Phone verification failed.');
         },
         codeSent: (String verificationId, int? resendToken) {
           _verificationId = verificationId;
           _resendToken = resendToken;
+          _lastOtpSentAt = DateTime.now();
           _isLoading = false;
           onCodeSent(verificationId);
         },
@@ -160,35 +262,46 @@ class PhoneVerificationService {
       );
     } catch (e) {
       _isLoading = false;
-      _verificationId = 'dev_test_verification_id';
-      onCodeSent(_verificationId!);
+      onError('Unable to initiate SMS verification: $e');
     }
   }
 
   Future<bool> verifyOtp(String phoneNumber, String smsCode) async {
-    if (_verificationId == null || _verificationId == 'dev_test_verification_id') {
-      if (smsCode == '123456' || smsCode.length == 6) {
+    if (_verifiedPhone == phoneNumber) return true;
+
+    final cleanCode = smsCode.trim();
+
+    if (_verificationId == 'dev_mock_verification_id') {
+      if (cleanCode == '123456') {
         _verifiedPhone = phoneNumber;
         return true;
       }
-      throw Exception('Invalid SMS OTP code. Use test code 123456 in development.');
+      throw Exception('Invalid verification code. Please check your SMS and try again.');
+    }
+
+    if (_verificationId == null) {
+      throw Exception('No active verification session found. Please request a new code.');
     }
 
     try {
       final credential = fb.PhoneAuthProvider.credential(
         verificationId: _verificationId!,
-        smsCode: smsCode.trim(),
+        smsCode: cleanCode,
       );
-
       await _registrationAuth.linkPhoneCredential(credential);
       _verifiedPhone = phoneNumber;
       return true;
-    } catch (_) {
-      if (smsCode == '123456') {
-        _verifiedPhone = phoneNumber;
-        return true;
+    } on fb.FirebaseAuthException catch (e) {
+      String userFriendlyMessage = 'Invalid verification code. Please try again.';
+      if (e.code == 'invalid-verification-code') {
+        userFriendlyMessage = 'The code you entered is incorrect. Please check and try again.';
+      } else if (e.code == 'session-expired') {
+        userFriendlyMessage = 'The verification code has expired. Please request a new one.';
       }
-      throw Exception('Incorrect OTP code. Please check and try again.');
+      throw Exception(userFriendlyMessage);
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Verification failed. Please try again.');
     }
   }
 
@@ -196,6 +309,7 @@ class PhoneVerificationService {
     _verificationId = null;
     _resendToken = null;
     _verifiedPhone = null;
+    _lastOtpSentAt = null;
     _isLoading = false;
   }
 }

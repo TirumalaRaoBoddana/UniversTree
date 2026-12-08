@@ -38,6 +38,13 @@
             {
               "client_id": "517782171043-e84bobcsrimqjctii0gqmm1cs4s7amr6.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "517782171043-6u0itig1uurtbk8hf4hnv2ksi575kjcc.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.universtree"
+              }
             }
           ]
         }
