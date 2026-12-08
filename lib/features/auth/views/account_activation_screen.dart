@@ -28,11 +28,8 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   final HierarchyManagementRepository _repository = FirebaseHierarchyManagementRepository();
   final TextEditingController _invitationIdController = TextEditingController();
   final TextEditingController _tokenController = TextEditingController();
-  final TextEditingController _passwordController = TextEditingController();
-  final TextEditingController _confirmPasswordController = TextEditingController();
 
   bool _isLoading = false;
-  bool _obscurePassword = true;
   String? _errorMessage;
   String? _successMessage;
 
@@ -51,29 +48,15 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   void dispose() {
     _invitationIdController.dispose();
     _tokenController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
     super.dispose();
   }
 
   Future<void> _handleActivation() async {
     final invitationId = _invitationIdController.text.trim();
     final token = _tokenController.text.trim();
-    final password = _passwordController.text;
-    final confirmPassword = _confirmPasswordController.text;
 
     if (invitationId.isEmpty || token.isEmpty) {
       setState(() => _errorMessage = 'Invitation ID and Activation Token are required.');
-      return;
-    }
-
-    if (password.isNotEmpty && password.length < 8) {
-      setState(() => _errorMessage = 'Password must be at least 8 characters long.');
-      return;
-    }
-
-    if (password.isNotEmpty && password != confirmPassword) {
-      setState(() => _errorMessage = 'Passwords do not match.');
       return;
     }
 
@@ -88,13 +71,13 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
         await _repository.acceptFacultyInvitation(
           invitationId: invitationId,
           token: token,
-          password: password,
+          password: '',
         );
       } else {
         await _repository.acceptInstitutionInvitation(
           invitationId: invitationId,
           token: token,
-          password: password,
+          password: '',
         );
       }
 
@@ -120,8 +103,8 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   Widget build(BuildContext context) {
     final title = widget.isFaculty ? 'Activate Faculty Account' : 'Activate Administrator Account';
     final subtitle = widget.isFaculty
-        ? 'Enter your invitation details to activate your faculty profile.'
-        : 'Enter your invitation details to activate your campus administrator workspace.';
+        ? 'Confirm your invitation details below to activate your faculty profile.'
+        : 'Confirm your invitation details below to activate your campus administrator workspace.';
 
     return AppScaffold(
       appBar: AppBar(
@@ -225,26 +208,6 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
                 label: 'Activation Token',
                 hint: 'Secure single-use token',
                 prefixIcon: const Icon(Icons.security_outlined),
-              ),
-              AppSpacing.verticalMd,
-              AppTextField(
-                controller: _passwordController,
-                label: 'Password (Optional if set during registration)',
-                hint: 'Leave blank if password already set',
-                obscureText: _obscurePassword,
-                prefixIcon: const Icon(Icons.lock_outline_rounded),
-                suffixIcon: IconButton(
-                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                ),
-              ),
-              AppSpacing.verticalMd,
-              AppTextField(
-                controller: _confirmPasswordController,
-                label: 'Confirm Password (Optional)',
-                hint: 'Re-enter your password',
-                obscureText: _obscurePassword,
-                prefixIcon: const Icon(Icons.lock_reset_rounded),
               ),
               AppSpacing.verticalXl,
               AppButton(
