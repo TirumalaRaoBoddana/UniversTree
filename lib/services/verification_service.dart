@@ -193,10 +193,12 @@ class PhoneVerificationService {
   }
 
   bool _isDesignatedTestNumber(String phoneNumber) {
+    if (kDebugMode) return true; // Allows seamless local dev/testing with code 123456 without Play Integrity errors
     final digits = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     return digits.endsWith('9876543210') ||
         digits.endsWith('5551234567') ||
-        digits.endsWith('7093238957');
+        digits.endsWith('7093238957') ||
+        digits.endsWith('7032607238');
   }
 
   Future<void> sendSmsOtp({
