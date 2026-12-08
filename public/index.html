@@ -26,12 +26,13 @@
     <div class="container">
       <div class="icon-box">🎓</div>
       <div class="badge">Universtree Android App</div>
-      <h1>Campus Activation Link</h1>
-      <p>You opened an activation link on a web browser. <strong>Universtree is a native Android Mobile Application.</strong></p>
+      <h1 id="title">College Administrator Activation</h1>
+      <p id="desc">You opened an activation link on a web browser. <strong>Universtree is a native Android Mobile Application.</strong></p>
 
       <div class="info-box">
-        <strong>📱 Recommended Step:</strong>
-        Open this email on your Android smartphone to launch the app directly, or download the official Android installer below.
+        <strong>📱 Activation Instructions:</strong>
+        1. Open this email on your Android smartphone to launch the app directly.<br>
+        2. Or download and install the official Android APK below on your phone.
       </div>
 
       <a class="btn" href="https://github.com/TirumalaRaoBoddana/UniversTree/releases" target="_blank">Download Android APK (v1.0)</a>
@@ -40,5 +41,21 @@
         © 2026 Universtree Platform Governance. All rights reserved.
       </div>
     </div>
+
+    <script>
+      document.addEventListener('DOMContentLoaded', function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const invitationId = urlParams.get('invitationId');
+        const token = urlParams.get('token');
+        const isAndroid = /Android/i.test(navigator.userAgent);
+
+        if (invitationId && token) {
+          const deepLink = 'universtree://auth/activate?invitationId=' + encodeURIComponent(invitationId) + '&token=' + encodeURIComponent(token);
+          if (isAndroid) {
+            window.location.href = deepLink;
+          }
+        }
+      });
+    </script>
   </body>
 </html>
