@@ -163,8 +163,10 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                           final course = entry.value;
                           final isCourseCollapsed = _collapsedNodes.contains(course.id);
                           final isSelected = controller.selectedNodeId == course.id;
+                          final isIntegrated = course.type == 'Integrated';
 
-                          final courseDepts = departments.where((d) => d.courseId == course.id).toList();
+                          final courseStages = controller.stages.where((s) => s.courseId == course.id).toList();
+                          courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -174,56 +176,86 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                                 isLast: isLastCourse,
                                 isCollapsed: isCourseCollapsed,
                                 isSelected: isSelected,
-                                deptCount: courseDepts.length,
+                                deptCount: courseStages.length,
                                 onToggle: () => _toggleNode(course.id),
                                 onSelect: () => controller.selectNode(course.id),
                                 isDark: isDark,
                               ),
 
-                              // Render Departments if not collapsed
+                              // Render Stages and Departments if not collapsed
                               if (!isCourseCollapsed)
-                                ...courseDepts.asMap().entries.map((dEntry) {
-                                  final isLastDept = dEntry.key == courseDepts.length - 1;
-                                  final dept = dEntry.value;
-                                  final isDeptCollapsed = _collapsedNodes.contains(dept.id);
-                                  final isDeptSelected = controller.selectedNodeId == dept.id;
+                                ...courseStages.asMap().entries.map((sEntry) {
+                                  final isLastStage = sEntry.key == courseStages.length - 1;
+                                  final stage = sEntry.value;
+                                  final isStageCollapsed = _collapsedNodes.contains(stage.id);
+                                  final isStageSelected = controller.selectedNodeId == stage.id;
 
-                                  final deptSecs = sections.where((s) => s.departmentId == dept.id).toList();
-                                  final hod = hods[dept.id];
+                                  final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
 
                                   return Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      _buildDepartmentNode(
-                                        dept: dept,
-                                        isLast: isLastDept,
-                                        isCollapsed: isDeptCollapsed,
-                                        isSelected: isDeptSelected,
-                                        secCount: deptSecs.length,
-                                        hodName: hod?.fullName,
-                                        onToggle: () => _toggleNode(dept.id),
-                                        onSelect: () => controller.selectNode(dept.id),
-                                        isDark: isDark,
-                                      ),
+                                      if (isIntegrated)
+                                        _buildStageNode(
+                                          stage: stage,
+                                          isLast: isLastStage,
+                                          isCollapsed: isStageCollapsed,
+                                          isSelected: isStageSelected,
+                                          deptCount: stageDepts.length,
+                                          onToggle: () => _toggleNode(stage.id),
+                                          onSelect: () => controller.selectNode(stage.id),
+                                          isDark: isDark,
+                                        ),
 
-                                      // Render Sections & HOD if not collapsed
-                                      if (!isDeptCollapsed) ...[
-                                        ...deptSecs.map((sec) {
-                                          final isSecSelected = controller.selectedNodeId == sec.id;
-                                          return _buildSectionNode(
-                                            sec: sec,
-                                            isSelected: isSecSelected,
-                                            onSelect: () => controller.selectNode(sec.id),
-                                            isDark: isDark,
+                                      if (!isStageCollapsed || !isIntegrated)
+                                        ...stageDepts.asMap().entries.map((dEntry) {
+                                          final isLastDept = dEntry.key == stageDepts.length - 1;
+                                          final dept = dEntry.value;
+                                          final isDeptCollapsed = _collapsedNodes.contains(dept.id);
+                                          final isDeptSelected = controller.selectedNodeId == dept.id;
+
+                                          final deptSecs = sections.where((s) => s.departmentId == dept.id).toList();
+                                          final hod = hods[dept.id];
+
+                                          return Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              _buildDepartmentNode(
+                                                dept: dept,
+                                                isLast: isLastDept,
+                                                isCollapsed: isDeptCollapsed,
+                                                isSelected: isDeptSelected,
+                                                secCount: deptSecs.length,
+                                                hodName: hod?.fullName,
+                                                onToggle: () => _toggleNode(dept.id),
+                                                onSelect: () => controller.selectNode(dept.id),
+                                                isDark: isDark,
+                                                isIntegrated: isIntegrated,
+                                              ),
+
+                                              // Render Sections & HOD if not collapsed
+                                              if (!isDeptCollapsed) ...[
+                                                ...deptSecs.map((sec) {
+                                                  final isSecSelected = controller.selectedNodeId == sec.id;
+                                                  return _buildSectionNode(
+                                                    sec: sec,
+                                                    isSelected: isSecSelected,
+                                                    onSelect: () => controller.selectNode(sec.id),
+                                                    isDark: isDark,
+                                                    isIntegrated: isIntegrated,
+                                                  );
+                                                }),
+
+                                                if (hod != null && hod.fullName.isNotEmpty)
+                                                  _buildHodNode(
+                                                    hod: hod,
+                                                    isDark: isDark,
+                                                    isIntegrated: isIntegrated,
+                                                  ),
+                                              ],
+                                            ],
                                           );
                                         }),
-
-                                        if (hod != null && hod.fullName.isNotEmpty)
-                                          _buildHodNode(
-                                            hod: hod,
-                                            isDark: isDark,
-                                          ),
-                                      ],
                                     ],
                                   );
                                 }),
@@ -326,6 +358,52 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     );
   }
 
+  Widget _buildStageNode({
+    required dynamic stage,
+    required bool isLast,
+    required bool isCollapsed,
+    required bool isSelected,
+    required int deptCount,
+    required VoidCallback onToggle,
+    required VoidCallback onSelect,
+    required bool isDark,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 28.0, top: 4.0, bottom: 2.0),
+      child: InkWell(
+        onTap: onSelect,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.success.withValues(alpha: 0.15) : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: isSelected ? AppColors.success : Colors.transparent),
+          ),
+          child: Row(
+            children: [
+              Text(isLast ? '  └─ ' : '  ├─ ', style: TextStyle(fontFamily: 'monospace', color: isDark ? Colors.white54 : Colors.grey.shade600)),
+              const Icon(Icons.schema_rounded, color: AppColors.success, size: 15),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${stage.name}',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (deptCount > 0)
+                GestureDetector(
+                  onTap: onToggle,
+                  child: Icon(isCollapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 16, color: AppColors.success),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDepartmentNode({
     required dynamic dept,
     required bool isLast,
@@ -336,9 +414,12 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     required VoidCallback onToggle,
     required VoidCallback onSelect,
     required bool isDark,
+    required bool isIntegrated,
   }) {
+    final double paddingLeft = isIntegrated ? 46.0 : 28.0;
+    
     return Padding(
-      padding: const EdgeInsets.only(left: 28.0, top: 4.0, bottom: 2.0),
+      padding: EdgeInsets.only(left: paddingLeft, top: 4.0, bottom: 2.0),
       child: InkWell(
         onTap: onSelect,
         borderRadius: BorderRadius.circular(8),
@@ -378,9 +459,12 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     required bool isSelected,
     required VoidCallback onSelect,
     required bool isDark,
+    required bool isIntegrated,
   }) {
+    final double paddingLeft = isIntegrated ? 72.0 : 54.0;
+    
     return Padding(
-      padding: const EdgeInsets.only(left: 54.0, top: 2.0, bottom: 2.0),
+      padding: EdgeInsets.only(left: paddingLeft, top: 2.0, bottom: 2.0),
       child: InkWell(
         onTap: onSelect,
         child: Row(
@@ -401,9 +485,12 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
   Widget _buildHodNode({
     required dynamic hod,
     required bool isDark,
+    required bool isIntegrated,
   }) {
+    final double paddingLeft = isIntegrated ? 72.0 : 54.0;
+    
     return Padding(
-      padding: const EdgeInsets.only(left: 54.0, top: 2.0, bottom: 2.0),
+      padding: EdgeInsets.only(left: paddingLeft, top: 2.0, bottom: 2.0),
       child: Row(
         children: [
           Text('└── ', style: TextStyle(fontFamily: 'monospace', color: isDark ? Colors.white38 : Colors.grey.shade400, fontSize: 12)),
