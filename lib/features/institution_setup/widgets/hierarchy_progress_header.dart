@@ -19,9 +19,14 @@ class HierarchyProgressHeader extends StatelessWidget {
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.surfaceDark : Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.75,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -33,51 +38,58 @@ class HierarchyProgressHeader extends StatelessWidget {
                 IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(ctx)),
               ],
             ),
-            const SizedBox(height: 16),
-            ...List.generate(7, (index) {
-              final step = steps[index];
-              final isActive = index == controller.currentStep;
-              final isCompleted = index < controller.currentStep;
+            const SizedBox(height: 12),
+            Expanded(
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                child: Column(
+                  children: List.generate(7, (index) {
+                    final step = steps[index];
+                    final isActive = index == controller.currentStep;
+                    final isCompleted = index < controller.currentStep;
 
-              return ListTile(
-                onTap: () {
-                  controller.setStep(index);
-                  Navigator.pop(ctx);
-                },
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                tileColor: isActive ? AppColors.primary.withValues(alpha: 0.1) : null,
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: isActive
-                        ? AppColors.primary
-                        : (isCompleted ? AppColors.success.withValues(alpha: 0.15) : Colors.grey.shade100),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isCompleted ? Icons.check_rounded : (step['icon'] as IconData),
-                    size: 18,
-                    color: isActive ? Colors.white : (isCompleted ? AppColors.success : Colors.grey.shade600),
-                  ),
+                    return ListTile(
+                      onTap: () {
+                        controller.setStep(index);
+                        Navigator.pop(ctx);
+                      },
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      tileColor: isActive ? AppColors.primary.withValues(alpha: 0.1) : null,
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? AppColors.primary
+                              : (isCompleted ? AppColors.success.withValues(alpha: 0.15) : Colors.grey.shade100),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          isCompleted ? Icons.check_rounded : (step['icon'] as IconData),
+                          size: 18,
+                          color: isActive ? Colors.white : (isCompleted ? AppColors.success : Colors.grey.shade600),
+                        ),
+                      ),
+                      title: Text(
+                        step['label'] as String,
+                        style: TextStyle(
+                          fontWeight: isActive || isCompleted ? FontWeight.bold : FontWeight.normal,
+                          color: isActive ? AppColors.primary : null,
+                        ),
+                      ),
+                      subtitle: Text(step['desc'] as String, style: const TextStyle(fontSize: 12)),
+                      trailing: isActive
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(100)),
+                              child: const Text('CURRENT', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+                            )
+                          : null,
+                    );
+                  }),
                 ),
-                title: Text(
-                  step['label'] as String,
-                  style: TextStyle(
-                    fontWeight: isActive || isCompleted ? FontWeight.bold : FontWeight.normal,
-                    color: isActive ? AppColors.primary : null,
-                  ),
-                ),
-                subtitle: Text(step['desc'] as String, style: const TextStyle(fontSize: 12)),
-                trailing: isActive
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(100)),
-                        child: const Text('CURRENT', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
-                      )
-                    : null,
-              );
-            }),
+              ),
+            ),
           ],
         ),
       ),
