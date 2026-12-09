@@ -255,7 +255,7 @@ export default function DashboardPage() {
                 {filteredApplications.map((app) => (
                   <tr
                     key={app.id}
-                    onClick={() => router.push(`/dashboard/review/${app.id}`)}
+                    onClick={() => router.push(`/dashboard/review?id=${app.id}`)}
                     className="transition-colors hover:bg-slate-50/90 group cursor-pointer"
                   >
                     <td className="px-6 py-4 font-mono text-xs font-semibold text-slate-600">
@@ -287,7 +287,7 @@ export default function DashboardPage() {
                     </td>
                     <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <button
-                        onClick={() => router.push(`/dashboard/review/${app.id}`)}
+                        onClick={() => router.push(`/dashboard/review?id=${app.id}`)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-bold text-brand-600 shadow-sm border border-slate-200 transition-all group-hover:bg-brand-600 group-hover:text-white group-hover:border-brand-600"
                       >
                         Inspect <ChevronRight size={15} />

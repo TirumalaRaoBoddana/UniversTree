@@ -85,7 +85,7 @@ class StepCourses extends StatelessWidget {
                 const Text('Course Type:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
-                  value: typeSelection,
+                  initialValue: typeSelection,
                   decoration: const InputDecoration(isDense: true),
                   items: const [
                     DropdownMenuItem(value: 'Independent', child: Text('Independent Program')),
