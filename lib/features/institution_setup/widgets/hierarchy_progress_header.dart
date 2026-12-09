@@ -13,6 +13,7 @@ class HierarchyProgressHeader extends StatelessWidget {
 
     final steps = [
       {'label': 'Courses', 'icon': Icons.school_rounded},
+      {'label': 'Stages', 'icon': Icons.schema_rounded},
       {'label': 'Departments', 'icon': Icons.domain_rounded},
       {'label': 'Sections', 'icon': Icons.class_rounded},
       {'label': 'HOD Details', 'icon': Icons.supervisor_account_rounded},
@@ -21,7 +22,7 @@ class HierarchyProgressHeader extends StatelessWidget {
     ];
 
     final currentStep = controller.currentStep;
-    final progress = (currentStep + 1) / 6;
+    final progress = (currentStep + 1) / 7;
 
     return Container(
       decoration: BoxDecoration(
@@ -39,7 +40,7 @@ class HierarchyProgressHeader extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             child: Row(
-              children: List.generate(6, (index) {
+              children: List.generate(7, (index) {
                 final isActive = index == currentStep;
                 final isCompleted = index < currentStep;
                 final step = steps[index];

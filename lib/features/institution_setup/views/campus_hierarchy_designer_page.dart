@@ -13,6 +13,7 @@ import '../widgets/hierarchy_progress_header.dart';
 import '../widgets/live_hierarchy_preview.dart';
 
 import 'designer_steps/step_courses.dart';
+import 'designer_steps/step_stages.dart';
 import 'designer_steps/step_departments.dart';
 import 'designer_steps/step_sections.dart';
 import 'designer_steps/step_hod_details.dart';
@@ -218,15 +219,17 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
       case 0:
         return StepCourses(onNext: () => controller.setStep(1));
       case 1:
-        return StepDepartments(onNext: () => controller.setStep(2), onBack: () => controller.setStep(0));
+        return StepStages(onNext: () => controller.setStep(2), onBack: () => controller.setStep(0));
       case 2:
-        return StepSections(onNext: () => controller.setStep(3), onBack: () => controller.setStep(1));
+        return StepDepartments(onNext: () => controller.setStep(3), onBack: () => controller.setStep(1));
       case 3:
-        return StepHodDetails(onNext: () => controller.setStep(4), onBack: () => controller.setStep(2));
+        return StepSections(onNext: () => controller.setStep(4), onBack: () => controller.setStep(2));
       case 4:
-        return StepInvitations(onNext: () => controller.setStep(5), onBack: () => controller.setStep(3));
+        return StepHodDetails(onNext: () => controller.setStep(5), onBack: () => controller.setStep(3));
       case 5:
-        return StepReviewSave(onBack: () => controller.setStep(4));
+        return StepInvitations(onNext: () => controller.setStep(6), onBack: () => controller.setStep(4));
+      case 6:
+        return StepReviewSave(onBack: () => controller.setStep(5));
       default:
         return StepCourses(onNext: () => controller.setStep(1));
     }
