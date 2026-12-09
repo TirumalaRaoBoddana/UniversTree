@@ -23,7 +23,7 @@ class StepDepartments extends StatelessWidget {
     return clean.substring(0, 3).toUpperCase();
   }
 
-  void _showAddDepartmentDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId) {
+  void _showAddDepartmentDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId, String stageId) {
     final nameCtrl = TextEditingController();
     final codeCtrl = TextEditingController();
 
@@ -80,6 +80,7 @@ class StepDepartments extends StatelessWidget {
                 if (nameCtrl.text.isNotEmpty) {
                   controller.addDepartment(
                     courseId: courseId,
+                    stageId: stageId,
                     name: nameCtrl.text,
                     code: codeCtrl.text.isNotEmpty ? codeCtrl.text : _deriveCode(nameCtrl.text),
                   );
@@ -155,7 +156,11 @@ class StepDepartments extends StatelessWidget {
                           backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                           foregroundColor: AppColors.primary,
                         ),
-                        onPressed: () => _showAddDepartmentDialog(context, controller, course.id),
+                        onPressed: () {
+                          // Find the default "Main Program" stage created for this independent course
+                          final stage = controller.stages.where((s) => s.courseId == course.id).firstOrNull;
+                          _showAddDepartmentDialog(context, controller, course.id, stage?.id ?? '');
+                        },
                       ),
                     ],
                   ),

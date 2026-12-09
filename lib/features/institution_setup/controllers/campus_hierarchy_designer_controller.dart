@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 import '../../../models/course_model.dart';
+import '../../../models/stage_model.dart';
 import '../../../models/department_model.dart';
 import '../../../models/section_model.dart';
 import '../../../repositories/hierarchy_management_repository.dart';
@@ -90,6 +91,9 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   List<CourseModel> _courses = [];
   List<CourseModel> get courses => _courses;
 
+  List<StageModel> _stages = [];
+  List<StageModel> get stages => _stages;
+
   List<DepartmentModel> _departments = [];
   List<DepartmentModel> get departments => _departments;
 
@@ -143,6 +147,9 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         final rawCourses = List<Map<String, dynamic>>.from(data['courses'] as List? ?? []);
         _courses = rawCourses.map((m) => CourseModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
 
+        final rawStages = List<Map<String, dynamic>>.from(data['stages'] as List? ?? []);
+        _stages = rawStages.map((m) => StageModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
+
         final rawDepts = List<Map<String, dynamic>>.from(data['departments'] as List? ?? []);
         _departments = rawDepts.map((m) => DepartmentModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
 
@@ -178,6 +185,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       final draftData = {
         'current_step': _currentStep,
         'courses': _courses.map((c) => c.toMap()..['id'] = c.id).toList(),
+        'stages': _stages.map((s) => s.toMap()..['id'] = s.id).toList(),
         'departments': _departments.map((d) => d.toMap()..['id'] = d.id).toList(),
         'sections': _sections.map((s) => s.toMap()..['id'] = s.id).toList(),
         'hods': _hods.map((key, hod) => MapEntry(key, hod.toMap())),
@@ -219,6 +227,20 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     );
 
     _courses.add(newCourse);
+    
+    if (type == 'Independent') {
+      _stages.add(StageModel(
+        id: 'stage_${const Uuid().v4().substring(0, 8)}',
+        institutionId: institutionId,
+        courseId: newCourse.id,
+        name: 'Main Program',
+        sequence: 1,
+      ));
+    } else {
+      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Pre-University', sequence: 1));
+      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Undergraduate', sequence: 2));
+    }
+
     _selectedNodeId = newCourse.id;
     notifyListeners();
   }
@@ -236,11 +258,52 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
   }
 
-  void removeCourse(String courseId) {
-    // Cascading remove departments, sections, and HODs
-    final deptsToRemove = _departments.where((d) => d.courseId == courseId).map((d) => d.id).toList();
+  void addStage({
+    required String courseId,
+    required String name,
+    int sequence = 1,
+    String duration = '',
+  }) {
+    final newStage = StageModel(
+      id: 'stage_${const Uuid().v4().substring(0, 8)}',
+      institutionId: institutionId,
+      courseId: courseId,
+      name: name.trim(),
+      sequence: sequence,
+      duration: duration,
+    );
+    _stages.add(newStage);
+    notifyListeners();
+  }
+
+  void updateStage(String stageId, {String? name, int? sequence, String? duration}) {
+    final index = _stages.indexWhere((s) => s.id == stageId);
+    if (index != -1) {
+      _stages[index] = _stages[index].copyWith(
+        name: name,
+        sequence: sequence,
+        duration: duration,
+      );
+      notifyListeners();
+    }
+  }
+
+  void removeStage(String stageId) {
+    // Cascading remove departments under this stage
+    final deptsToRemove = _departments.where((d) => d.stageId == stageId).map((d) => d.id).toList();
     for (var deptId in deptsToRemove) {
       removeDepartment(deptId);
+    }
+    _stages.removeWhere((s) => s.id == stageId);
+    if (_selectedNodeId == stageId) _selectedNodeId = null;
+    notifyListeners();
+  }
+
+  void removeCourse(String courseId) {
+    // Cascading remove stages and descendants
+    final stagesToRemove = _stages.where((s) => s.courseId == courseId).map((s) => s.id).toList();
+    for (var stageId in stagesToRemove) {
+      removeStage(stageId);
     }
 
     _courses.removeWhere((c) => c.id == courseId);
@@ -270,6 +333,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   // --- 4. DEPARTMENT ACTIONS ---
   void addDepartment({
     required String courseId,
+    required String stageId,
     required String name,
     required String code,
     String description = '',
@@ -280,6 +344,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       id: 'dept_${const Uuid().v4().substring(0, 8)}',
       institutionId: institutionId,
       courseId: courseId,
+      stageId: stageId,
       name: name.trim(),
       code: code.trim().toUpperCase(),
       description: description.trim(),
@@ -312,21 +377,21 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setDepartmentCountForCourse(String courseId, int targetCount) {
+  void setDepartmentCountForStage(String courseId, String stageId, int targetCount) {
     if (targetCount < 0) return;
 
-    final courseDepts = _departments.where((d) => d.courseId == courseId).toList();
-    if (targetCount > courseDepts.length) {
-      final diff = targetCount - courseDepts.length;
+    final stageDepts = _departments.where((d) => d.stageId == stageId).toList();
+    if (targetCount > stageDepts.length) {
+      final diff = targetCount - stageDepts.length;
       final defaultDepts = ['Computer Science', 'Artificial Intelligence', 'Electronics & Communication', 'Mechanical', 'Electrical', 'Civil', 'Mathematics', 'Physics'];
       for (int i = 0; i < diff; i++) {
-        final num = courseDepts.length + i + 1;
+        final num = stageDepts.length + i + 1;
         final name = (num - 1) < defaultDepts.length ? defaultDepts[num - 1] : 'Department $num';
         final code = name.length >= 3 ? name.replaceAll(' ', '').substring(0, 3).toUpperCase() : 'DEP$num';
-        addDepartment(courseId: courseId, name: name, code: code);
+        addDepartment(courseId: courseId, stageId: stageId, name: name, code: code);
       }
-    } else if (targetCount < courseDepts.length) {
-      final toRemove = courseDepts.sublist(targetCount);
+    } else if (targetCount < stageDepts.length) {
+      final toRemove = stageDepts.sublist(targetCount);
       for (var d in toRemove) {
         removeDepartment(d.id);
       }
@@ -336,6 +401,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   // --- 5. SECTION ACTIONS ---
   void addSection({
     required String courseId,
+    required String stageId,
     required String departmentId,
     required String name,
     required String code,
@@ -348,6 +414,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       id: 'sec_${const Uuid().v4().substring(0, 8)}',
       institutionId: institutionId,
       courseId: courseId,
+      stageId: stageId,
       departmentId: departmentId,
       name: name.trim(),
       code: code.trim().toUpperCase(),
@@ -366,7 +433,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setSectionCountForDepartment(String courseId, String departmentId, int targetCount, String academicYear) {
+  void setSectionCountForDepartment(String courseId, String stageId, String departmentId, int targetCount, String academicYear) {
     if (targetCount < 0) return;
 
     final deptSections = _sections.where((s) => s.departmentId == departmentId).toList();
@@ -378,6 +445,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         final label = num < sectionLabels.length ? sectionLabels[num] : '${num + 1}';
         addSection(
           courseId: courseId,
+          stageId: stageId,
           departmentId: departmentId,
           name: 'Section $label',
           code: 'SEC_$label',

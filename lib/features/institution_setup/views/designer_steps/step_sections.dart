@@ -16,7 +16,7 @@ class StepSections extends StatelessWidget {
     required this.onBack,
   });
 
-  void _showAddSectionDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId, String departmentId) {
+  void _showAddSectionDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId, String stageId, String departmentId) {
     final nameCtrl = TextEditingController();
     final codeCtrl = TextEditingController();
     final yearCtrl = TextEditingController(text: '2026-2027');
@@ -55,6 +55,7 @@ class StepSections extends StatelessWidget {
               if (nameCtrl.text.isNotEmpty) {
                 controller.addSection(
                   courseId: courseId,
+                  stageId: stageId,
                   departmentId: departmentId,
                   name: nameCtrl.text,
                   code: codeCtrl.text.isNotEmpty ? codeCtrl.text : nameCtrl.text.replaceAll(' ', '').toUpperCase(),
@@ -141,7 +142,7 @@ class StepSections extends StatelessWidget {
                           backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                           foregroundColor: AppColors.primary,
                         ),
-                        onPressed: () => _showAddSectionDialog(context, controller, dept.courseId, dept.id),
+                        onPressed: () => _showAddSectionDialog(context, controller, dept.courseId, dept.stageId, dept.id),
                       ),
                     ],
                   ),
