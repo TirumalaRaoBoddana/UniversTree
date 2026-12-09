@@ -42,7 +42,7 @@
     }
   ],
   "hosting": {
-    "public": "public",
+    "public": "universtree-admin-console/out",
     "ignore": [
       "firebase.json",
       "**/.*",
