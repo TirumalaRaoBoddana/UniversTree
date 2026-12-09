@@ -158,6 +158,25 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
+  Future<String> createStage({
+    required String institutionId,
+    required String courseId,
+    required String name,
+    int sequence = 1,
+    String duration = '',
+  }) async {
+    final callable = _functions.httpsCallable('createStage');
+    final result = await callable.call({
+      'institutionId': institutionId,
+      'courseId': courseId,
+      'name': name,
+      'sequence': sequence,
+      'duration': duration,
+    });
+    return result.data['stageId'] as String;
+  }
+
+  @override
   Future<String> createDepartment({
     required String institutionId,
     required String courseId,
