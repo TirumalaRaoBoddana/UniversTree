@@ -281,7 +281,7 @@ class StepCourses extends StatelessWidget {
           AppSpacing.verticalXl,
 
           AppButton(
-            label: 'Continue to Departments',
+            label: 'Continue to Stages',
             icon: Icons.arrow_forward_rounded,
             isFullWidth: true,
             height: 50,
