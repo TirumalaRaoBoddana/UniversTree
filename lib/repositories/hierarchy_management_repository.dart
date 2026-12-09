@@ -18,12 +18,22 @@ abstract class HierarchyManagementRepository {
 
   Future<List<CourseModel>> getCourses(String institutionId);
 
-  Future<String> createDepartment({
+  Future<String> createStage({
     required String institutionId,
     required String courseId,
     required String name,
+    int sequence = 1,
+    String duration = '',
+  });
+
+  Future<String> createDepartment({
+    required String institutionId,
+    required String courseId,
+    String stageId = '',
+    required String name,
     required String code,
     String description = '',
+    String unitType = 'Department',
   });
 
   Future<List<DepartmentModel>> getDepartments(String institutionId, {String? courseId});
@@ -31,6 +41,7 @@ abstract class HierarchyManagementRepository {
   Future<String> createSection({
     required String institutionId,
     required String courseId,
+    String stageId = '',
     required String departmentId,
     required String name,
     required String code,
@@ -150,17 +161,21 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   Future<String> createDepartment({
     required String institutionId,
     required String courseId,
+    String stageId = '',
     required String name,
     required String code,
     String description = '',
+    String unitType = 'Department',
   }) async {
     final callable = _functions.httpsCallable('createDepartment');
     final result = await callable.call({
       'institutionId': institutionId,
       'courseId': courseId,
+      'stageId': stageId,
       'name': name,
       'code': code,
       'description': description,
+      'unitType': unitType,
     });
     return result.data['departmentId'] as String;
   }
@@ -185,6 +200,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   Future<String> createSection({
     required String institutionId,
     required String courseId,
+    String stageId = '',
     required String departmentId,
     required String name,
     required String code,
@@ -195,6 +211,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     final result = await callable.call({
       'institutionId': institutionId,
       'courseId': courseId,
+      'stageId': stageId,
       'departmentId': departmentId,
       'name': name,
       'code': code,

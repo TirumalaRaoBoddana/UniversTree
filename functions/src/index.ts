@@ -521,7 +521,7 @@ export const createCourse = onCall(async (request) => {
 });
 
 export const createDepartment = onCall(async (request) => {
-    const { institutionId, courseId, name, code, description } = request.data || {};
+    const { institutionId, courseId, stageId, name, code, description, unitType } = request.data || {};
     if (!institutionId || !courseId || !name || !code) {
         throw new HttpsError('invalid-argument', 'Institution ID, Course ID, department name, and code are required.');
     }
@@ -532,9 +532,11 @@ export const createDepartment = onCall(async (request) => {
         id: deptRef.id,
         institution_id: institutionId,
         course_id: courseId,
+        stage_id: stageId || '',
         name: name.trim(),
         code: code.trim().toUpperCase(),
         description: description || '',
+        unit_type: unitType || 'Department',
         status: 'active',
         hod_faculty_id: null,
         created_at: FieldValue.serverTimestamp(),
@@ -545,7 +547,7 @@ export const createDepartment = onCall(async (request) => {
 });
 
 export const createSection = onCall(async (request) => {
-    const { institutionId, courseId, departmentId, name, code, academicYear, semester } = request.data || {};
+    const { institutionId, courseId, stageId, departmentId, name, code, academicYear, semester } = request.data || {};
     if (!institutionId || !courseId || !departmentId || !name || !code || !academicYear) {
         throw new HttpsError('invalid-argument', 'Institution ID, Course ID, Department ID, name, code, and academic year are required.');
     }
@@ -556,6 +558,7 @@ export const createSection = onCall(async (request) => {
         id: sectionRef.id,
         institution_id: institutionId,
         course_id: courseId,
+        stage_id: stageId || '',
         department_id: departmentId,
         name: name.trim(),
         code: code.trim().toUpperCase(),
@@ -611,6 +614,7 @@ async function doInviteHod(
             id: invitationId,
             institution_id: institutionId,
             course_id: courseId,
+            stage_id: deptData.stage_id || '',
             department_id: departmentId,
             full_name: fullName.trim(),
             email: cleanEmail,

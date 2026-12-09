@@ -4,6 +4,7 @@ class SectionModel {
   final String id;
   final String institutionId;
   final String courseId;
+  final String stageId;
   final String departmentId; // Belongs directly to ONE department
   final String name; // e.g. "Section A"
   final String code; // e.g. "SEC_A"
@@ -17,6 +18,7 @@ class SectionModel {
     required this.id,
     required this.institutionId,
     required this.courseId,
+    this.stageId = '',
     required this.departmentId,
     required this.name,
     required this.code,
@@ -32,6 +34,7 @@ class SectionModel {
       id: id,
       institutionId: map['institution_id'] as String? ?? map['institutionId'] as String? ?? '',
       courseId: map['course_id'] as String? ?? map['courseId'] as String? ?? '',
+      stageId: map['stage_id'] as String? ?? map['stageId'] as String? ?? '',
       departmentId: map['department_id'] as String? ?? map['departmentId'] as String? ?? '',
       name: map['name'] as String? ?? '',
       code: map['code'] as String? ?? '',
@@ -51,6 +54,7 @@ class SectionModel {
     return {
       'institution_id': institutionId,
       'course_id': courseId,
+      'stage_id': stageId,
       'department_id': departmentId,
       'name': name,
       'code': code,
@@ -73,6 +77,7 @@ class SectionModel {
       id: id,
       institutionId: institutionId,
       courseId: courseId,
+      stageId: stageId,
       departmentId: departmentId,
       name: name ?? this.name,
       code: code ?? this.code,
