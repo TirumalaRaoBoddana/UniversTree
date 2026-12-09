@@ -13,6 +13,7 @@ abstract class HierarchyManagementRepository {
     required String name,
     required String code,
     String description = '',
+    String type = 'Independent',
   });
 
   Future<List<CourseModel>> getCourses(String institutionId);
@@ -120,6 +121,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     required String name,
     required String code,
     String description = '',
+    String type = 'Independent',
   }) async {
     final callable = _functions.httpsCallable('createCourse');
     final result = await callable.call({
@@ -127,6 +129,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
       'name': name,
       'code': code,
       'description': description,
+      'type': type,
     });
     return result.data['courseId'] as String;
   }

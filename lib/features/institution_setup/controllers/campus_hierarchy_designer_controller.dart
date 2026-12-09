@@ -205,6 +205,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     required String name,
     required String code,
     String description = '',
+    String type = 'Independent',
   }) {
     if (name.trim().isEmpty) return;
 
@@ -214,6 +215,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       name: name.trim(),
       code: code.trim().toUpperCase(),
       description: description.trim(),
+      type: type,
     );
 
     _courses.add(newCourse);
@@ -221,13 +223,14 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateCourse(String courseId, {String? name, String? code, String? description}) {
+  void updateCourse(String courseId, {String? name, String? code, String? description, String? type}) {
     final index = _courses.indexWhere((c) => c.id == courseId);
     if (index != -1) {
       _courses[index] = _courses[index].copyWith(
         name: name,
         code: code?.toUpperCase(),
         description: description,
+        type: type,
       );
       notifyListeners();
     }
@@ -467,6 +470,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           name: course.name,
           code: course.code,
           description: course.description,
+          type: course.type,
         );
         courseIdMap[course.id] = newCourseId;
       }

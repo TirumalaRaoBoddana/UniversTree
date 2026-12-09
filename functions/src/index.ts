@@ -498,7 +498,7 @@ const verifyCollegeAdmin = async (request: CallableRequest, collegeId: string) =
 };
 
 export const createCourse = onCall(async (request) => {
-    const { institutionId, name, code, description } = request.data || {};
+    const { institutionId, name, code, description, type } = request.data || {};
     if (!institutionId || !name || !code) {
         throw new HttpsError('invalid-argument', 'Institution ID, course name, and code are required.');
     }
@@ -511,6 +511,7 @@ export const createCourse = onCall(async (request) => {
         name: name.trim(),
         code: code.trim().toUpperCase(),
         description: description || '',
+        type: type || 'Independent',
         status: 'active',
         created_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),

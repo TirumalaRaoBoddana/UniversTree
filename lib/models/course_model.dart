@@ -5,6 +5,7 @@ class CourseModel {
   final String institutionId;
   final String name; // e.g. "Engineering", "Arts & Science", "Pre-University"
   final String code; // e.g. "ENG", "ARTS", "PUC"
+  final String type; // "Independent" | "Integrated"
   final String description;
   final String status; // "active" | "inactive"
   final DateTime? createdAt;
@@ -16,6 +17,7 @@ class CourseModel {
     required this.name,
     required this.code,
     this.description = '',
+    this.type = 'Independent',
     this.status = 'active',
     this.createdAt,
     this.updatedAt,
@@ -28,6 +30,7 @@ class CourseModel {
       name: map['name'] as String? ?? '',
       code: map['code'] as String? ?? '',
       description: map['description'] as String? ?? '',
+      type: map['type'] as String? ?? 'Independent',
       status: map['status'] as String? ?? 'active',
       createdAt: map['created_at'] != null
           ? (map['created_at'] as Timestamp).toDate()
@@ -44,6 +47,7 @@ class CourseModel {
       'name': name,
       'code': code,
       'description': description,
+      'type': type,
       'status': status,
       'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updated_at': FieldValue.serverTimestamp(),
@@ -54,6 +58,7 @@ class CourseModel {
     String? name,
     String? code,
     String? description,
+    String? type,
     String? status,
   }) {
     return CourseModel(
@@ -62,6 +67,7 @@ class CourseModel {
       name: name ?? this.name,
       code: code ?? this.code,
       description: description ?? this.description,
+      type: type ?? this.type,
       status: status ?? this.status,
       createdAt: createdAt,
       updatedAt: DateTime.now(),

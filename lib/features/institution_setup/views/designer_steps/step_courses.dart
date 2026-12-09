@@ -26,6 +26,7 @@ class StepCourses extends StatelessWidget {
     final nameCtrl = TextEditingController(text: defaultName ?? '');
     final codeCtrl = TextEditingController(text: defaultCode ?? '');
     final descCtrl = TextEditingController();
+    String typeSelection = 'Independent';
 
     final suggestions = [
       {'name': 'Engineering', 'code': 'ENG'},
@@ -80,6 +81,27 @@ class StepCourses extends StatelessWidget {
                 AppTextField(controller: codeCtrl, label: 'Course Code', hint: 'e.g. ENG'),
                 AppSpacing.verticalMd,
                 AppTextField(controller: descCtrl, label: 'Description', hint: 'Optional description'),
+                AppSpacing.verticalLg,
+                const Text('Course Type:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: typeSelection,
+                  decoration: const InputDecoration(isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 'Independent', child: Text('Independent Program')),
+                    DropdownMenuItem(value: 'Integrated', child: Text('Integrated / Sequential Program')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => typeSelection = val);
+                  },
+                ),
+                AppSpacing.verticalSm,
+                Text(
+                  typeSelection == 'Independent'
+                      ? 'Students enter this program directly.'
+                      : 'Students progress through sequential academic stages.',
+                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
+                ),
               ],
             ),
           ),
@@ -96,6 +118,7 @@ class StepCourses extends StatelessWidget {
                     name: nameCtrl.text,
                     code: codeCtrl.text.isNotEmpty ? codeCtrl.text : _deriveCode(nameCtrl.text),
                     description: descCtrl.text,
+                    type: typeSelection,
                   );
                   Navigator.pop(ctx);
                 }
@@ -223,7 +246,7 @@ class StepCourses extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('${course.name} (${course.code})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                          Text('$deptCount Departments Configured', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryLight)),
+                          Text('${course.type} • $deptCount Departments', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryLight)),
                         ],
                       ),
                     ),
