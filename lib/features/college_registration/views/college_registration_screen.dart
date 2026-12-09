@@ -1958,7 +1958,7 @@ class _ApplicationTrackingView extends StatelessWidget {
               const SizedBox(height: 28),
               if (isApproved) ...[
                 AppButton(
-                  label: 'Design Campus Hierarchy',
+                  label: 'Design Your Campus',
                   icon: Icons.account_tree_rounded,
                   variant: AppButtonVariant.primary,
                   isFullWidth: true,
