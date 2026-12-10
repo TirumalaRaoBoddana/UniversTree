@@ -288,6 +288,26 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
   }
 
+  void reorderStage(String courseId, String stageId, bool moveUp) {
+    final courseStages = _stages.where((s) => s.courseId == courseId).toList();
+    courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
+
+    final index = courseStages.indexWhere((s) => s.id == stageId);
+    if (index == -1) return;
+
+    final targetIndex = moveUp ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= courseStages.length) return;
+
+    final currentStage = courseStages[index];
+    final targetStage = courseStages[targetIndex];
+
+    final currentSeq = currentStage.sequence;
+    final targetSeq = targetStage.sequence;
+
+    updateStage(currentStage.id, sequence: targetSeq);
+    updateStage(targetStage.id, sequence: currentSeq);
+  }
+
   void removeStage(String stageId) {
     // Cascading remove departments under this stage
     final deptsToRemove = _departments.where((d) => d.stageId == stageId).map((d) => d.id).toList();

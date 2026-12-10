@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -18,67 +19,211 @@ class StepStages extends StatelessWidget {
 
   void _showAddStageDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId) {
     final nameCtrl = TextEditingController();
-    final seqCtrl = TextEditingController(text: '${controller.stages.where((s) => s.courseId == courseId).length + 1}');
-    final durCtrl = TextEditingController(text: '1 year');
+    int durationYears = 1;
+    final durCtrl = TextEditingController(text: '1');
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.schema_rounded, color: AppColors.primary),
-            SizedBox(width: 8),
-            Flexible(child: Text('Add Academic Stage', overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AppTextField(controller: nameCtrl, label: 'Stage Name', hint: 'e.g. Undergrad, Pre-University'),
-              AppSpacing.verticalMd,
-              Row(
-                children: [
-                  Expanded(
-                    child: AppTextField(
-                      controller: seqCtrl,
-                      label: 'Sequence',
-                      hint: '1, 2, 3...',
-                      keyboardType: TextInputType.number,
-                    ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setState) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final nextSequence = controller.stages.where((s) => s.courseId == courseId).length + 1;
+
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Row
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(Icons.schema_rounded, color: AppColors.primary, size: 22),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Add Academic Stage',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'Auto-assigned Sequence #$nextSequence in program flow',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      const Divider(height: 1),
+                      const SizedBox(height: 20),
+
+                      AppTextField(
+                        controller: nameCtrl,
+                        label: 'Stage Name',
+                        hint: 'e.g. Pre-University, Engineering',
+                      ),
+
+                      AppSpacing.verticalLg,
+
+                      // Integer Stepper for Duration (Years)
+                      const Text(
+                        'Stage Duration (Years):',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight),
+                      ),
+                      const SizedBox(height: 8),
+
+                      Row(
+                        children: [
+                          // Decrement Button
+                          InkWell(
+                            onTap: () {
+                              if (durationYears > 1) {
+                                setState(() {
+                                  durationYears--;
+                                  durCtrl.text = '$durationYears';
+                                });
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade300),
+                              ),
+                              child: const Icon(Icons.remove_rounded, size: 20, color: AppColors.primary),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+
+                          // Numeric Input Text Box
+                          SizedBox(
+                            width: 80,
+                            child: TextField(
+                              controller: durCtrl,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                              onChanged: (val) {
+                                final parsed = int.tryParse(val);
+                                if (parsed != null && parsed > 0) {
+                                  setState(() => durationYears = parsed);
+                                }
+                              },
+                              decoration: InputDecoration(
+                                contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                                filled: true,
+                                fillColor: isDark ? AppColors.surfaceDark : Colors.grey.shade50,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(width: 12),
+
+                          // Increment Button
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                durationYears++;
+                                durCtrl.text = '$durationYears';
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade300),
+                              ),
+                              child: const Icon(Icons.add_rounded, size: 20, color: AppColors.primary),
+                            ),
+                          ),
+
+                          const SizedBox(width: 12),
+                          Text(
+                            durationYears == 1 ? 'Year' : 'Years',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ],
+                      ),
+
+                      AppSpacing.verticalXl,
+
+                      // Action Buttons
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppButton(
+                              label: 'Cancel',
+                              variant: AppButtonVariant.outline,
+                              height: 46,
+                              onPressed: () => Navigator.pop(ctx),
+                            ),
+                          ),
+                          AppSpacing.horizontalMd,
+                          Expanded(
+                            child: AppButton(
+                              label: 'Add Stage',
+                              icon: Icons.check_rounded,
+                              height: 46,
+                              onPressed: () {
+                                if (nameCtrl.text.isNotEmpty) {
+                                  controller.addStage(
+                                    courseId: courseId,
+                                    name: nameCtrl.text,
+                                    sequence: nextSequence,
+                                    duration: '$durationYears ${durationYears == 1 ? 'year' : 'years'}',
+                                  );
+                                  Navigator.pop(ctx);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  AppSpacing.horizontalMd,
-                  Expanded(
-                    child: AppTextField(controller: durCtrl, label: 'Duration', hint: 'e.g. 2 years'),
-                  ),
-                ],
+                ),
               ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            onPressed: () {
-              if (nameCtrl.text.isNotEmpty) {
-                controller.addStage(
-                  courseId: courseId,
-                  name: nameCtrl.text,
-                  sequence: int.tryParse(seqCtrl.text) ?? 1,
-                  duration: durCtrl.text,
-                );
-                Navigator.pop(ctx);
-              }
-            },
-            child: const Text('Add Stage', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -104,8 +249,8 @@ class StepStages extends StatelessWidget {
           AppSpacing.verticalXs,
           Text(
             hasIntegratedCourse
-                ? 'Configure sequential stages for your Integrated Programs. Independent courses automatically use a single default "Main Program" stage.'
-                : 'Independent courses automatically use a single default "Main Program" stage. No complex configuration required here.',
+                ? 'Configure sequential stages for your Integrated Programs. You can reorder stages anytime using the move arrows.'
+                : 'Independent courses automatically use a single default "Main Program" stage.',
             style: TextStyle(color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight, fontSize: 13.5),
           ),
           AppSpacing.verticalLg,
@@ -114,7 +259,7 @@ class StepStages extends StatelessWidget {
           ...courses.map((course) {
             final courseStages = stages.where((s) => s.courseId == course.id).toList();
             courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
-            
+
             final isIntegrated = course.type == 'Integrated';
 
             return Container(
@@ -196,7 +341,12 @@ class StepStages extends StatelessWidget {
                         child: Text('No stages configured. Integrated programs require at least 2 stages.', style: TextStyle(fontSize: 12, color: AppColors.warning)),
                       )
                     else
-                      ...courseStages.map((stage) {
+                      ...courseStages.asMap().entries.map((entry) {
+                        final index = entry.key;
+                        final stage = entry.value;
+                        final isFirst = index == 0;
+                        final isLast = index == courseStages.length - 1;
+
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
@@ -208,10 +358,10 @@ class StepStages extends StatelessWidget {
                           child: Row(
                             children: [
                               Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(6)),
-                                child: Center(child: Text('${stage.sequence}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
+                                child: Center(child: Text('${index + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
@@ -223,8 +373,20 @@ class StepStages extends StatelessWidget {
                                   ],
                                 ),
                               ),
+                              // Reorder Up / Down Controls
+                              IconButton(
+                                icon: Icon(Icons.arrow_upward_rounded, size: 18, color: isFirst ? Colors.grey.shade300 : AppColors.primary),
+                                tooltip: 'Move Stage Up',
+                                onPressed: isFirst ? null : () => controller.reorderStage(course.id, stage.id, true),
+                              ),
+                              IconButton(
+                                icon: Icon(Icons.arrow_downward_rounded, size: 18, color: isLast ? Colors.grey.shade300 : AppColors.primary),
+                                tooltip: 'Move Stage Down',
+                                onPressed: isLast ? null : () => controller.reorderStage(course.id, stage.id, false),
+                              ),
                               IconButton(
                                 icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.error),
+                                tooltip: 'Delete Stage',
                                 onPressed: () => controller.removeStage(stage.id),
                               ),
                             ],
