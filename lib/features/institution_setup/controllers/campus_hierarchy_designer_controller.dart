@@ -441,6 +441,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     required String name,
     required String code,
     required String academicYear,
+    int stageStudyYear = 1,
+    int programStudyYear = 1,
     String semester = '1',
   }) {
     if (name.trim().isEmpty) return;
@@ -454,6 +456,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       name: name.trim(),
       code: code.trim().toUpperCase(),
       academicYear: academicYear,
+      stageStudyYear: stageStudyYear,
+      programStudyYear: programStudyYear,
       semester: semester,
     );
 
