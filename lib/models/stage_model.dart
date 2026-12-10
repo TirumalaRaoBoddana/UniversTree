@@ -7,6 +7,7 @@ class StageModel {
   final String name; // e.g. "Pre-University", "Engineering"
   final int sequence; // e.g. 1, 2
   final String duration; // e.g. "2 years"
+  final bool hasAcademicUnits; // Whether this stage contains sub-departments/streams or direct sections
   final String status;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -18,6 +19,7 @@ class StageModel {
     required this.name,
     this.sequence = 1,
     this.duration = '',
+    this.hasAcademicUnits = true,
     this.status = 'active',
     this.createdAt,
     this.updatedAt,
@@ -31,6 +33,7 @@ class StageModel {
       name: map['name'] as String? ?? '',
       sequence: (map['sequence'] as num?)?.toInt() ?? 1,
       duration: map['duration'] as String? ?? '',
+      hasAcademicUnits: map['has_academic_units'] as bool? ?? map['hasAcademicUnits'] as bool? ?? true,
       status: map['status'] as String? ?? 'active',
       createdAt: map['created_at'] != null
           ? (map['created_at'] as Timestamp).toDate()
@@ -48,6 +51,7 @@ class StageModel {
       'name': name,
       'sequence': sequence,
       'duration': duration,
+      'has_academic_units': hasAcademicUnits,
       'status': status,
       'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updated_at': FieldValue.serverTimestamp(),
@@ -58,6 +62,7 @@ class StageModel {
     String? name,
     int? sequence,
     String? duration,
+    bool? hasAcademicUnits,
     String? status,
   }) {
     return StageModel(
@@ -67,6 +72,7 @@ class StageModel {
       name: name ?? this.name,
       sequence: sequence ?? this.sequence,
       duration: duration ?? this.duration,
+      hasAcademicUnits: hasAcademicUnits ?? this.hasAcademicUnits,
       status: status ?? this.status,
       createdAt: createdAt,
       updatedAt: DateTime.now(),

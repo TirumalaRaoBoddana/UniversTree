@@ -74,6 +74,8 @@ class StepSections extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<CampusHierarchyDesignerController>();
+    final courses = controller.courses;
+    final stages = controller.stages;
     final departments = controller.departments;
     final sections = controller.sections;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -84,20 +86,20 @@ class StepSections extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Step 3: Section Configuration',
+            'Step 4: Section Configuration',
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           AppSpacing.verticalXs,
           Text(
-            'Add student sections inside each department for class enrollment.',
+            'Add student sections under each department or directly under stages without sub-departments.',
             style: TextStyle(color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight, fontSize: 13.5),
           ),
           AppSpacing.verticalLg,
 
-          // Iterate through departments
-          ...departments.map((dept) {
-            final deptSections = sections.where((s) => s.departmentId == dept.id).toList();
-            final course = controller.courses.where((c) => c.id == dept.courseId).firstOrNull;
+          // Iterate through every course
+          ...courses.map((course) {
+            final courseStages = stages.where((s) => s.courseId == course.id).toList();
+            courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
 
             return Container(
               margin: const EdgeInsets.only(bottom: 20),
@@ -115,34 +117,14 @@ class StepSections extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.domain_rounded, color: AppColors.secondary, size: 20),
+                      const Icon(Icons.school_rounded, color: AppColors.primary, size: 20),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${dept.name} (${dept.code})',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (course != null)
-                              Text(
-                                'Course: ${course.name}',
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
-                              ),
-                          ],
+                        child: Text(
+                          'Program: ${course.name} (${course.code})',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        tooltip: 'Add Section',
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                          foregroundColor: AppColors.primary,
-                        ),
-                        onPressed: () => _showAddSectionDialog(context, controller, dept.courseId, dept.stageId, dept.id),
                       ),
                     ],
                   ),
@@ -150,27 +132,144 @@ class StepSections extends StatelessWidget {
                   const Divider(),
                   const SizedBox(height: 12),
 
-                  // List of Sections
-                  if (deptSections.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(8.0),
-                      child: Text('No sections created under this department yet.', style: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight)),
-                    )
-                  else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: deptSections.map((sec) {
-                        return Chip(
-                          avatar: const Icon(Icons.class_rounded, size: 14, color: AppColors.primary),
-                          label: Text('${sec.name} (${sec.academicYear})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          onDeleted: () => controller.removeSection(sec.id),
-                          deleteIcon: const Icon(Icons.cancel_rounded, size: 16),
-                          backgroundColor: AppColors.primary.withValues(alpha: 0.08),
-                          side: BorderSide(color: AppColors.primary.withValues(alpha: 0.2)),
+                  // Iterate Stages under this Course
+                  ...courseStages.map((stage) {
+                    final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
+
+                    // If stage has no departments, show direct stage-level sections!
+                    if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
+                      final stageSections = sections.where((s) => s.stageId == stage.id && s.departmentId.isEmpty).toList();
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.schema_rounded, color: AppColors.warning, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('Stage: ${stage.name}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                      const Text('Direct Stage Sections (No Departments)', style: TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
+                                    ],
+                                  ),
+                                ),
+                                IconButton.filledTonal(
+                                  icon: const Icon(Icons.add_rounded, size: 18),
+                                  tooltip: 'Add Stage Section',
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                                    foregroundColor: AppColors.primary,
+                                  ),
+                                  onPressed: () => _showAddSectionDialog(context, controller, course.id, stage.id, ''),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+
+                            if (stageSections.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(6.0),
+                                child: Text('No sections created directly under this stage yet.', style: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight)),
+                              )
+                            else
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: stageSections.map((sec) {
+                                  return Chip(
+                                    avatar: const Icon(Icons.class_rounded, size: 14, color: AppColors.primary),
+                                    label: Text('${sec.name} (${sec.academicYear})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                    onDeleted: () => controller.removeSection(sec.id),
+                                    deleteIcon: const Icon(Icons.cancel_rounded, size: 16),
+                                    backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+                                    side: BorderSide(color: AppColors.primary.withValues(alpha: 0.2)),
+                                  );
+                                }).toList(),
+                              ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    // Otherwise, render department sections under each department
+                    return Column(
+                      children: stageDepts.map((dept) {
+                        final deptSections = sections.where((s) => s.departmentId == dept.id).toList();
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.domain_rounded, color: AppColors.secondary, size: 18),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('${dept.name} (${dept.code})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                        Text('Stage: ${stage.name}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton.filledTonal(
+                                    icon: const Icon(Icons.add_rounded, size: 18),
+                                    tooltip: 'Add Department Section',
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                                      foregroundColor: AppColors.primary,
+                                    ),
+                                    onPressed: () => _showAddSectionDialog(context, controller, course.id, stage.id, dept.id),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              if (deptSections.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.all(6.0),
+                                  child: Text('No sections created under this department yet.', style: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight)),
+                                )
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: deptSections.map((sec) {
+                                    return Chip(
+                                      avatar: const Icon(Icons.class_rounded, size: 14, color: AppColors.primary),
+                                      label: Text('${sec.name} (${sec.academicYear})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                      onDeleted: () => controller.removeSection(sec.id),
+                                      deleteIcon: const Icon(Icons.cancel_rounded, size: 16),
+                                      backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+                                      side: BorderSide(color: AppColors.primary.withValues(alpha: 0.2)),
+                                    );
+                                  }).toList(),
+                                ),
+                            ],
+                          ),
                         );
                       }).toList(),
-                    ),
+                    );
+                  }),
                 ],
               ),
             );

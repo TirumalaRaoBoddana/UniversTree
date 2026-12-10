@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../models/department_model.dart';
+import '../../../../models/stage_model.dart';
 import '../../../../widgets/app_button.dart';
 import '../../../../widgets/app_card.dart';
 import '../../../../widgets/app_text_field.dart';
@@ -22,7 +23,11 @@ class StepHodDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<CampusHierarchyDesignerController>();
     final departments = controller.departments;
+    final stages = controller.stages;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // Stages without sub-departments (Stage-level leadership)
+    final directStages = stages.where((s) => !s.hasAcademicUnits || departments.where((d) => d.stageId == s.id).isEmpty).toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -30,26 +35,27 @@ class StepHodDetails extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Assign Department Heads (HODs)',
+            'Assign Leadership & Heads (HODs)',
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           AppSpacing.verticalXs,
           Text(
-            'Add the faculty member responsible for managing each department. They will receive a secure invitation link to activate their account.',
+            'Assign faculty members responsible for managing each department or direct academic stage.',
             style: TextStyle(color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight, fontSize: 13.5),
           ),
           AppSpacing.verticalLg,
 
-          if (departments.isEmpty)
+          if (departments.isEmpty && directStages.isEmpty)
             AppCard(
               child: const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24.0),
-                  child: Text('Please add at least one department first.'),
+                  child: Text('Please add academic courses and stages in previous steps first.'),
                 ),
               ),
             )
-          else
+          else ...[
+            // Department HODs
             ...departments.map((dept) {
               final hod = controller.hods[dept.id] ?? LocalHodDraft(departmentId: dept.id);
               final course = controller.courses.where((c) => c.id == dept.courseId).firstOrNull;
@@ -62,6 +68,21 @@ class StepHodDetails extends StatelessWidget {
                 controller: controller,
               );
             }),
+
+            // Direct Stage Leadership (e.g. PUC HOD / Stage Coordinator)
+            ...directStages.map((stage) {
+              final hod = controller.hods[stage.id] ?? LocalHodDraft(departmentId: stage.id);
+              final course = controller.courses.where((c) => c.id == stage.courseId).firstOrNull;
+
+              return _StageHodCardItem(
+                key: ValueKey(stage.id),
+                stage: stage,
+                courseName: course?.name ?? 'General',
+                hod: hod,
+                controller: controller,
+              );
+            }),
+          ],
 
           AppSpacing.verticalLg,
 
@@ -151,7 +172,6 @@ class _HodCardItemState extends State<_HodCardItem> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
           Row(
             children: [
               const Icon(Icons.supervisor_account_rounded, color: AppColors.warning, size: 22),
@@ -161,7 +181,7 @@ class _HodCardItemState extends State<_HodCardItem> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${widget.dept.name} (${widget.dept.code})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                    Text('Course: ${widget.courseName}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
+                    Text('Program: ${widget.courseName}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
                   ],
                 ),
               ),
@@ -171,7 +191,6 @@ class _HodCardItemState extends State<_HodCardItem> {
           const Divider(),
           const SizedBox(height: 12),
 
-          // HOD Information Fields
           AppTextField(
             controller: _nameController,
             label: 'HOD Full Name',
@@ -283,6 +302,96 @@ class _HodCardItemState extends State<_HodCardItem> {
                 ],
               );
             },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StageHodCardItem extends StatefulWidget {
+  final StageModel stage;
+  final String courseName;
+  final LocalHodDraft hod;
+  final CampusHierarchyDesignerController controller;
+
+  const _StageHodCardItem({
+    super.key,
+    required this.stage,
+    required this.courseName,
+    required this.hod,
+    required this.controller,
+  });
+
+  @override
+  State<_StageHodCardItem> createState() => _StageHodCardItemState();
+}
+
+class _StageHodCardItemState extends State<_StageHodCardItem> {
+  late TextEditingController _nameController;
+  late TextEditingController _emailController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.hod.fullName);
+    _emailController = TextEditingController(text: widget.hod.email);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.schema_rounded, color: AppColors.warning, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Stage Coordinator: ${widget.stage.name}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    Text('Program: ${widget.courseName}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 12),
+
+          AppTextField(
+            controller: _nameController,
+            label: 'Stage Coordinator Full Name',
+            hint: 'e.g. Dr. Robert Smith',
+            onChanged: (val) => widget.controller.updateHodDetails(widget.stage.id, fullName: val),
+          ),
+          AppSpacing.verticalMd,
+          AppTextField(
+            controller: _emailController,
+            label: 'Official Email Address',
+            hint: 'robert.smith@college.edu.in',
+            keyboardType: TextInputType.emailAddress,
+            onChanged: (val) => widget.controller.updateHodDetails(widget.stage.id, email: val),
           ),
         ],
       ),

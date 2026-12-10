@@ -276,14 +276,29 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateStage(String stageId, {String? name, int? sequence, String? duration}) {
+  void updateStage(String stageId, {String? name, int? sequence, String? duration, bool? hasAcademicUnits}) {
     final index = _stages.indexWhere((s) => s.id == stageId);
     if (index != -1) {
       _stages[index] = _stages[index].copyWith(
         name: name,
         sequence: sequence,
         duration: duration,
+        hasAcademicUnits: hasAcademicUnits,
       );
+      notifyListeners();
+    }
+  }
+
+  void toggleStageAcademicUnits(String stageId, bool hasUnits) {
+    final index = _stages.indexWhere((s) => s.id == stageId);
+    if (index != -1) {
+      _stages[index] = _stages[index].copyWith(hasAcademicUnits: hasUnits);
+      if (!hasUnits) {
+        final deptsToRemove = _departments.where((d) => d.stageId == stageId).map((d) => d.id).toList();
+        for (var deptId in deptsToRemove) {
+          removeDepartment(deptId);
+        }
+      }
       notifyListeners();
     }
   }
