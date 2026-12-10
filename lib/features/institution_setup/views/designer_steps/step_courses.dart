@@ -40,96 +40,259 @@ class StepCourses extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
-            children: [
-              Icon(Icons.school_rounded, color: AppColors.primary),
-              SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Create Academic Course',
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Quick Suggestions:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: suggestions.map((s) {
-                    return ActionChip(
-                      label: Text(s['name']!, style: const TextStyle(fontSize: 11)),
-                      backgroundColor: AppColors.primary.withValues(alpha: 0.08),
-                      onPressed: () {
-                        nameCtrl.text = s['name']!;
-                        codeCtrl.text = s['code']!;
-                      },
-                    );
-                  }).toList(),
-                ),
-                AppSpacing.verticalMd,
-                AppTextField(controller: nameCtrl, label: 'Course Name', hint: 'e.g. Engineering'),
-                AppSpacing.verticalMd,
-                AppTextField(controller: codeCtrl, label: 'Course Code', hint: 'e.g. ENG'),
-                AppSpacing.verticalMd,
-                AppTextField(controller: descCtrl, label: 'Description', hint: 'Optional description'),
-                AppSpacing.verticalLg,
-                const Text('Course Type:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  initialValue: typeSelection,
-                  decoration: const InputDecoration(isDense: true),
-                  items: const [
-                    DropdownMenuItem(value: 'Independent', child: Text('Independent Program')),
-                    DropdownMenuItem(value: 'Integrated', child: Text('Integrated / Sequential Program')),
+        builder: (context, setState) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header Row
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.school_rounded, color: AppColors.primary, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Create Academic Course',
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                'Define a degree stream or academic program',
+                                style: TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    const Divider(height: 1),
+                    const SizedBox(height: 20),
+
+                    // Quick Suggestion Chips
+                    const Text('Quick Suggestions:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: suggestions.map((s) {
+                        final isSelected = nameCtrl.text == s['name'];
+                        return InkWell(
+                          onTap: () {
+                            setState(() {
+                              nameCtrl.text = s['name']!;
+                              codeCtrl.text = s['code']!;
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(100),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: isSelected ? AppColors.primary : AppColors.primary.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(100),
+                              border: Border.all(
+                                color: isSelected ? AppColors.primary : AppColors.primary.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: Text(
+                              s['name']!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: isSelected ? Colors.white : AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+
+                    AppSpacing.verticalLg,
+
+                    // Form Fields
+                    AppTextField(controller: nameCtrl, label: 'Course Name', hint: 'e.g. Engineering'),
+                    AppSpacing.verticalMd,
+                    AppTextField(controller: codeCtrl, label: 'Course Code', hint: 'e.g. ENG'),
+                    AppSpacing.verticalMd,
+                    AppTextField(controller: descCtrl, label: 'Description (Optional)', hint: 'Optional description'),
+
+                    AppSpacing.verticalLg,
+
+                    // Course Type Interactive Visual Selector Cards
+                    const Text('Program Structure Type:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                    const SizedBox(height: 10),
+
+                    Row(
+                      children: [
+                        // Independent Card
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() => typeSelection = 'Independent'),
+                            borderRadius: BorderRadius.circular(14),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: typeSelection == 'Independent'
+                                    ? AppColors.primary.withValues(alpha: 0.1)
+                                    : (isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC)),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: typeSelection == 'Independent' ? AppColors.primary : (isDark ? Colors.white10 : Colors.grey.shade300),
+                                  width: typeSelection == 'Independent' ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(Icons.school_outlined, size: 18, color: typeSelection == 'Independent' ? AppColors.primary : Colors.grey.shade600),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'Independent',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: typeSelection == 'Independent' ? AppColors.primary : null,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Direct admission, standalone degree stream.',
+                                    style: TextStyle(fontSize: 10.5, color: isDark ? Colors.white60 : Colors.grey.shade600, height: 1.3),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+
+                        // Integrated Card
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() => typeSelection = 'Integrated'),
+                            borderRadius: BorderRadius.circular(14),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: typeSelection == 'Integrated'
+                                    ? AppColors.primary.withValues(alpha: 0.1)
+                                    : (isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC)),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: typeSelection == 'Integrated' ? AppColors.primary : (isDark ? Colors.white10 : Colors.grey.shade300),
+                                  width: typeSelection == 'Integrated' ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(Icons.schema_outlined, size: 18, color: typeSelection == 'Integrated' ? AppColors.primary : Colors.grey.shade600),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'Integrated',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: typeSelection == 'Integrated' ? AppColors.primary : null,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Multi-stage progression (e.g. PUC ➔ Engineering).',
+                                    style: TextStyle(fontSize: 10.5, color: isDark ? Colors.white60 : Colors.grey.shade600, height: 1.3),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    AppSpacing.verticalXl,
+
+                    // Action Buttons Row
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppButton(
+                            label: 'Cancel',
+                            variant: AppButtonVariant.outline,
+                            height: 46,
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ),
+                        AppSpacing.horizontalMd,
+                        Expanded(
+                          child: AppButton(
+                            label: 'Add Course',
+                            icon: Icons.check_rounded,
+                            height: 46,
+                            onPressed: () {
+                              if (nameCtrl.text.isNotEmpty) {
+                                controller.addCourse(
+                                  name: nameCtrl.text,
+                                  code: codeCtrl.text.isNotEmpty ? codeCtrl.text : _deriveCode(nameCtrl.text),
+                                  description: descCtrl.text,
+                                  type: typeSelection,
+                                );
+                                Navigator.pop(ctx);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => typeSelection = val);
-                  },
                 ),
-                AppSpacing.verticalSm,
-                Text(
-                  typeSelection == 'Independent'
-                      ? 'Students enter this program directly.'
-                      : 'Students progress through sequential academic stages.',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
-                ),
-              ],
+              ),
             ),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: () {
-                if (nameCtrl.text.isNotEmpty) {
-                  controller.addCourse(
-                    name: nameCtrl.text,
-                    code: codeCtrl.text.isNotEmpty ? codeCtrl.text : _deriveCode(nameCtrl.text),
-                    description: descCtrl.text,
-                    type: typeSelection,
-                  );
-                  Navigator.pop(ctx);
-                }
-              },
-              child: const Text('Add Course', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+        );
+      },
+    ),
+  );
+}
 
   @override
   Widget build(BuildContext context) {
