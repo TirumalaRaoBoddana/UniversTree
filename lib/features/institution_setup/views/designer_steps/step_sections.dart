@@ -213,10 +213,14 @@ class StepSections extends StatelessWidget {
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Text(
-                                          'Study Year $studyYear (${stage.name} - Y$studyYear)',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.primary),
+                                        Expanded(
+                                          child: Text(
+                                            'Study Year $studyYear (${stage.name})',
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.primary),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ),
+                                        const SizedBox(width: 8),
                                         IconButton.filledTonal(
                                           icon: const Icon(Icons.add_rounded, size: 16),
                                           tooltip: 'Add Section for Year $studyYear',
@@ -315,10 +319,14 @@ class StepSections extends StatelessWidget {
                                       Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            'Academic Year $studyYear (Year $studyYear)',
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.secondary),
+                                          Expanded(
+                                            child: Text(
+                                              'Academic Year $studyYear (Year $studyYear)',
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.secondary),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
+                                          const SizedBox(width: 8),
                                           IconButton.filledTonal(
                                             icon: const Icon(Icons.add_rounded, size: 16),
                                             tooltip: 'Add Section for Year $studyYear',
