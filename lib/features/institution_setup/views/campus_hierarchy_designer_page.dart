@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
@@ -35,6 +36,7 @@ class CampusHierarchyDesignerPage extends StatefulWidget {
 class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPage> {
   CampusHierarchyDesignerController? _controller;
   UserModel? _currentUser;
+  String _collegeName = 'Campus Institution';
   bool _initializing = true;
 
   @override
@@ -49,9 +51,20 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
       final targetId = widget.institutionId.isNotEmpty ? widget.institutionId : (user?.collegeId ?? '');
 
       if (targetId.isNotEmpty) {
+        String resolvedName = 'Campus Institution';
+        try {
+          final collegeDoc = await FirebaseFirestore.instance.collection('colleges').doc(targetId).get();
+          if (collegeDoc.exists && collegeDoc.data() != null) {
+            resolvedName = collegeDoc.data()?['name'] as String? ?? 'Campus Institution';
+          } else if (user?.displayName != null && user!.displayName.isNotEmpty) {
+            resolvedName = user.displayName;
+          }
+        } catch (_) {}
+
         if (mounted) {
           setState(() {
             _currentUser = user;
+            _collegeName = resolvedName;
             _controller = CampusHierarchyDesignerController(targetId);
             _initializing = false;
           });
@@ -70,7 +83,7 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
     super.dispose();
   }
 
-  void _showMobilePreviewModal(BuildContext context, String collegeName) {
+  void _showMobilePreviewModal(BuildContext context) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -79,7 +92,7 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
         return ChangeNotifierProvider.value(
           value: _controller!,
           child: Container(
-            height: MediaQuery.of(context).size.height * 0.82,
+            height: MediaQuery.of(context).size.height * 0.84,
             decoration: BoxDecoration(
               color: Theme.of(context).brightness == Brightness.dark ? AppColors.surfaceDark : Colors.white,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -93,7 +106,7 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
                   decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(100)),
                 ),
                 Expanded(
-                  child: LiveHierarchyPreview(institutionName: collegeName, isMobile: true),
+                  child: LiveHierarchyPreview(institutionName: _collegeName, isMobile: true),
                 ),
               ],
             ),
@@ -129,14 +142,12 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
       );
     }
 
-    final collegeName = _currentUser?.displayName ?? 'Campus Institution';
-
     return ChangeNotifierProvider.value(
       value: _controller!,
       child: Consumer<CampusHierarchyDesignerController>(
         builder: (context, controller, child) {
           return AppScaffold(
-            maxWidth: 1280, // Executive widescreen canvas
+            maxWidth: 1280,
             appBar: AppBar(
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -144,26 +155,24 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
                 children: [
                   const Text('Campus Hierarchy Designer', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   Text(
-                    collegeName,
+                    _collegeName,
                     style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight, fontWeight: FontWeight.normal),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
               automaticallyImplyLeading: false,
               actions: [
-                // Live Hierarchy Preview Icon-Only Button
                 IconButton(
                   icon: const Icon(Icons.account_tree_rounded, size: 20, color: AppColors.primary),
                   tooltip: 'Live Hierarchy Preview',
-                  onPressed: () => _showMobilePreviewModal(context, collegeName),
+                  onPressed: () => _showMobilePreviewModal(context),
                 ),
-                // Save Draft Icon-Only Button
                 IconButton(
                   icon: const Icon(Icons.save_outlined, size: 20, color: AppColors.primary),
                   tooltip: 'Save Draft',
                   onPressed: () => controller.saveDraft(),
                 ),
-                // Exit Icon-Only Button
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.textSecondaryLight),
                   tooltip: 'Exit Designer',
@@ -178,7 +187,6 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
 
                 return Column(
                   children: [
-                    // Sleek Modern Stepper Bar
                     const HierarchyProgressHeader(),
 
                     Expanded(
@@ -186,18 +194,16 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
                           ? Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Left Panel (58%): Configuration Forms
                                 Expanded(
                                   flex: 58,
                                   child: _buildCurrentStepView(controller),
                                 ),
                                 const SizedBox(width: 16),
-                                // Right Panel (42%): Real-Time Interactive Tree Preview
                                 Expanded(
                                   flex: 42,
                                   child: Padding(
                                     padding: const EdgeInsets.only(right: 8.0, top: 16.0, bottom: 16.0),
-                                    child: LiveHierarchyPreview(institutionName: collegeName),
+                                    child: LiveHierarchyPreview(institutionName: _collegeName),
                                   ),
                                 ),
                               ],
