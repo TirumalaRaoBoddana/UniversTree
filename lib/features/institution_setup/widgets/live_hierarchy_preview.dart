@@ -132,7 +132,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Root Institution Node
+                        // Root Institution Node (Light Accent Card)
                         _buildRootNode(widget.institutionName.isNotEmpty ? widget.institutionName : 'University / Campus', isDark),
 
                         const SizedBox(height: 12),
@@ -175,7 +175,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                                             width: 2,
                                             margin: const EdgeInsets.only(top: 4, bottom: 4),
                                             decoration: BoxDecoration(
-                                              color: AppColors.primary.withValues(alpha: 0.2),
+                                              color: isIntegrated ? AppColors.warning.withValues(alpha: 0.3) : AppColors.success.withValues(alpha: 0.3),
                                               borderRadius: BorderRadius.circular(100),
                                             ),
                                           ),
@@ -309,32 +309,40 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.primary,
+        color: isDark ? const Color(0xFF1E1B4B) : const Color(0xFFEFF6FF),
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
+            color: AppColors.primary.withValues(alpha: 0.08),
             blurRadius: 10,
-            offset: const Offset(0, 3),
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(8),
+              color: AppColors.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.account_balance_rounded, color: Colors.white, size: 18),
+            child: const Icon(Icons.account_balance_rounded, color: AppColors.primary, size: 20),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              name,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Colors.white),
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('INSTITUTION / UNIVERSITY', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppColors.primary, letterSpacing: 0.5)),
+                const SizedBox(height: 2),
+                Text(
+                  name,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppColors.primary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
         ],
@@ -360,7 +368,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.primary.withValues(alpha: 0.1)
+              ? AppColors.primary.withValues(alpha: 0.12)
               : (isDark ? const Color(0xFF1E293B) : Colors.white),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
@@ -374,12 +382,16 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
+                color: isIntegrated ? AppColors.warning.withValues(alpha: 0.12) : AppColors.success.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.school_rounded, color: AppColors.primary, size: 16),
+              child: Icon(
+                Icons.school_rounded,
+                color: isIntegrated ? AppColors.warning : AppColors.success,
+                size: 18,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -415,7 +427,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
               child: Icon(
                 isCollapsed ? Icons.add_circle_outline_rounded : Icons.remove_circle_outline_rounded,
                 size: 18,
-                color: AppColors.primary,
+                color: isIntegrated ? AppColors.warning : AppColors.success,
               ),
             ),
           ],
@@ -469,7 +481,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                 ),
                 child: Text(
                   'STAGE ${stage.sequence}',
-                  style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: AppColors.warning),
+                  style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: AppColors.warning),
                 ),
               ),
               const SizedBox(width: 6),
