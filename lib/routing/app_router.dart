@@ -22,6 +22,8 @@ import '../features/notifications/views/notifications_screen.dart';
 import '../features/profile/views/profile_screen.dart';
 import '../features/college_admin/views/college_admin_dashboard_screen.dart';
 import '../features/institution_setup/views/campus_hierarchy_designer_page.dart';
+import '../features/academic_management/views/section_management_screen.dart';
+import '../features/academic_management/views/academic_year_management_screen.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey =
 GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -232,6 +234,22 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) {
         final institutionId = state.uri.queryParameters['institutionId'] ?? '';
         return CampusHierarchyDesignerPage(institutionId: institutionId);
+      },
+    ),
+    GoRoute(
+      path: AppRoutes.sectionManagement,
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) {
+        final institutionId = state.uri.queryParameters['institutionId'] ?? '';
+        return SectionManagementScreen(institutionId: institutionId);
+      },
+    ),
+    GoRoute(
+      path: AppRoutes.academicYearManagement,
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) {
+        final institutionId = state.uri.queryParameters['institutionId'] ?? '';
+        return AcademicYearManagementScreen(institutionId: institutionId);
       },
     ),
   ],

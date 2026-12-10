@@ -31,4 +31,6 @@ class AppRoutes {
   // Protected Admin Consoles
   static const String collegeAdminDashboard = '/college-admin/dashboard';
   static const String institutionSetup = '/college-admin/setup';
+  static const String sectionManagement = '/college-admin/sections';
+  static const String academicYearManagement = '/college-admin/academic-years';
 }

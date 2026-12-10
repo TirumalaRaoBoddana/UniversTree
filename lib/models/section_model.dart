@@ -5,11 +5,14 @@ class SectionModel {
   final String institutionId;
   final String courseId;
   final String stageId;
-  final String departmentId; // Belongs directly to ONE department
+  final String departmentId; // Optional / empty string if stage-level section
   final String name; // e.g. "Section A"
   final String code; // e.g. "SEC_A"
-  final String academicYear; // e.g. "2026-2027" or "1st Year"
-  final String semester; // e.g. "1", "2", "3"
+  final String academicYear; // e.g. "2026-2027"
+  final int stageStudyYear; // e.g. Year 1, Year 2, Year 3, Year 4 in this stage
+  final int programStudyYear; // e.g. Overall year 1 to 6 in program
+  final String semester; // e.g. "1", "2"
+  final int capacity; // e.g. 60
   final String status; // "active" | "inactive"
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -19,11 +22,14 @@ class SectionModel {
     required this.institutionId,
     required this.courseId,
     this.stageId = '',
-    required this.departmentId,
+    this.departmentId = '',
     required this.name,
     required this.code,
     required this.academicYear,
+    this.stageStudyYear = 1,
+    this.programStudyYear = 1,
     this.semester = '1',
+    this.capacity = 60,
     this.status = 'active',
     this.createdAt,
     this.updatedAt,
@@ -39,7 +45,10 @@ class SectionModel {
       name: map['name'] as String? ?? '',
       code: map['code'] as String? ?? '',
       academicYear: map['academic_year'] as String? ?? map['academicYear'] as String? ?? '2026-2027',
+      stageStudyYear: (map['stage_study_year'] as num?)?.toInt() ?? (map['stageStudyYear'] as num?)?.toInt() ?? 1,
+      programStudyYear: (map['program_study_year'] as num?)?.toInt() ?? (map['programStudyYear'] as num?)?.toInt() ?? 1,
       semester: map['semester'] as String? ?? '1',
+      capacity: (map['capacity'] as num?)?.toInt() ?? 60,
       status: map['status'] as String? ?? 'active',
       createdAt: map['created_at'] != null
           ? (map['created_at'] as Timestamp).toDate()
@@ -59,7 +68,10 @@ class SectionModel {
       'name': name,
       'code': code,
       'academic_year': academicYear,
+      'stage_study_year': stageStudyYear,
+      'program_study_year': programStudyYear,
       'semester': semester,
+      'capacity': capacity,
       'status': status,
       'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updated_at': FieldValue.serverTimestamp(),
@@ -70,7 +82,10 @@ class SectionModel {
     String? name,
     String? code,
     String? academicYear,
+    int? stageStudyYear,
+    int? programStudyYear,
     String? semester,
+    int? capacity,
     String? status,
   }) {
     return SectionModel(
@@ -82,7 +97,10 @@ class SectionModel {
       name: name ?? this.name,
       code: code ?? this.code,
       academicYear: academicYear ?? this.academicYear,
+      stageStudyYear: stageStudyYear ?? this.stageStudyYear,
+      programStudyYear: programStudyYear ?? this.programStudyYear,
       semester: semester ?? this.semester,
+      capacity: capacity ?? this.capacity,
       status: status ?? this.status,
       createdAt: createdAt,
       updatedAt: DateTime.now(),
