@@ -55,8 +55,8 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 20,
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 16,
             offset: const Offset(0, 4),
           ),
         ],
@@ -64,70 +64,46 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Bar
+          // Light Modern Header Bar
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF001F3F), Color(0xFF0A2540)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(
+                bottom: BorderSide(color: isDark ? Colors.white10 : Colors.grey.shade200),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                const Row(
                   children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.account_tree_rounded, color: Colors.white, size: 20),
-                        SizedBox(width: 8),
-                        Text(
-                          'Live Hierarchy Preview',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                        ),
-                      ],
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(100),
-                        border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.sync_rounded, color: AppColors.success, size: 12),
-                          SizedBox(width: 4),
-                          Text(
-                            'REAL-TIME',
-                            style: TextStyle(color: AppColors.success, fontSize: 9, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
+                    Icon(Icons.account_tree_rounded, color: AppColors.primary, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Live Hierarchy Preview',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
 
-                // Statistics Summary Row
+                // Light Modern Statistics Summary Row
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildStatChip('Courses', '$totalCourses'),
-                    _buildStatChip('Depts', '$totalDepts'),
-                    _buildStatChip('Sections', '$totalSections'),
-                    _buildStatChip('HODs', '$totalHods'),
+                    _buildStatChip('Courses', '$totalCourses', isDark),
+                    _buildStatChip('Depts', '$totalDepts', isDark),
+                    _buildStatChip('Sections', '$totalSections', isDark),
+                    _buildStatChip('HODs', '$totalHods', isDark),
                   ],
                 ),
               ],
             ),
           ),
 
-          // Scrollable Tree Content
+          // Scrollable Tree Content with Visual Hierarchy Connector Lines
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -159,9 +135,9 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                         // Root Institution Node
                         _buildRootNode(widget.institutionName.isNotEmpty ? widget.institutionName : 'University / Campus', isDark),
 
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
 
-                        // Render Courses
+                        // Render Courses & Tree Branches
                         ...courses.asMap().entries.map((entry) {
                           final course = entry.value;
                           final isCourseCollapsed = _collapsedNodes.contains(course.id);
@@ -171,93 +147,129 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                           final courseStages = controller.stages.where((s) => s.courseId == course.id).toList();
                           courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
 
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _buildCourseNode(
-                                course: course,
-                                isCollapsed: isCourseCollapsed,
-                                isSelected: isSelected,
-                                stageCount: courseStages.length,
-                                onToggle: () => _toggleNode(course.id),
-                                onSelect: () => controller.selectNode(course.id),
-                                isDark: isDark,
-                              ),
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildCourseNode(
+                                  course: course,
+                                  isCollapsed: isCourseCollapsed,
+                                  isSelected: isSelected,
+                                  stageCount: courseStages.length,
+                                  onToggle: () => _toggleNode(course.id),
+                                  onSelect: () => controller.selectNode(course.id),
+                                  isDark: isDark,
+                                ),
 
-                              // Render Stages and Departments if not collapsed
-                              if (!isCourseCollapsed)
-                                ...courseStages.asMap().entries.map((sEntry) {
-                                  final stage = sEntry.value;
-                                  final isStageCollapsed = _collapsedNodes.contains(stage.id);
-                                  final isStageSelected = controller.selectedNodeId == stage.id;
+                                // Render Stages and Departments with Connected Tree Lines if not collapsed
+                                if (!isCourseCollapsed)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 18.0),
+                                    child: IntrinsicHeight(
+                                      child: Row(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          // Vertical Accent Hierarchy Line
+                                          Container(
+                                            width: 2,
+                                            margin: const EdgeInsets.only(top: 4, bottom: 4),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primary.withValues(alpha: 0.2),
+                                              borderRadius: BorderRadius.circular(100),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
 
-                                  final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
+                                          // Sub-Tree Branches
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: courseStages.map((stage) {
+                                                final isStageCollapsed = _collapsedNodes.contains(stage.id);
+                                                final isStageSelected = controller.selectedNodeId == stage.id;
+                                                final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
 
-                                  return Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      if (isIntegrated)
-                                        _buildStageNode(
-                                          stage: stage,
-                                          isCollapsed: isStageCollapsed,
-                                          isSelected: isStageSelected,
-                                          deptCount: stageDepts.length,
-                                          onToggle: () => _toggleNode(stage.id),
-                                          onSelect: () => controller.selectNode(stage.id),
-                                          isDark: isDark,
-                                        ),
+                                                return Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    if (isIntegrated)
+                                                      _buildStageNode(
+                                                        stage: stage,
+                                                        isCollapsed: isStageCollapsed,
+                                                        isSelected: isStageSelected,
+                                                        deptCount: stageDepts.length,
+                                                        onToggle: () => _toggleNode(stage.id),
+                                                        onSelect: () => controller.selectNode(stage.id),
+                                                        isDark: isDark,
+                                                      ),
 
-                                      if (!isStageCollapsed || !isIntegrated)
-                                        ...stageDepts.asMap().entries.map((dEntry) {
-                                          final dept = dEntry.value;
-                                          final isDeptCollapsed = _collapsedNodes.contains(dept.id);
-                                          final isDeptSelected = controller.selectedNodeId == dept.id;
+                                                    if (!isStageCollapsed || !isIntegrated)
+                                                      Padding(
+                                                        padding: EdgeInsets.only(left: isIntegrated ? 14.0 : 0.0),
+                                                        child: Column(
+                                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                                          children: stageDepts.map((dept) {
+                                                            final isDeptCollapsed = _collapsedNodes.contains(dept.id);
+                                                            final isDeptSelected = controller.selectedNodeId == dept.id;
+                                                            final deptSecs = sections.where((s) => s.departmentId == dept.id).toList();
+                                                            final hod = hods[dept.id];
 
-                                          final deptSecs = sections.where((s) => s.departmentId == dept.id).toList();
-                                          final hod = hods[dept.id];
+                                                            return Column(
+                                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                                              children: [
+                                                                _buildDepartmentNode(
+                                                                  dept: dept,
+                                                                  isCollapsed: isDeptCollapsed,
+                                                                  isSelected: isDeptSelected,
+                                                                  secCount: deptSecs.length,
+                                                                  hodName: hod?.fullName,
+                                                                  onToggle: () => _toggleNode(dept.id),
+                                                                  onSelect: () => controller.selectNode(dept.id),
+                                                                  isDark: isDark,
+                                                                ),
 
-                                          return Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              _buildDepartmentNode(
-                                                dept: dept,
-                                                isCollapsed: isDeptCollapsed,
-                                                isSelected: isDeptSelected,
-                                                secCount: deptSecs.length,
-                                                hodName: hod?.fullName,
-                                                onToggle: () => _toggleNode(dept.id),
-                                                onSelect: () => controller.selectNode(dept.id),
-                                                isDark: isDark,
-                                                isIntegrated: isIntegrated,
-                                              ),
+                                                                // Render Sections & HOD if not collapsed
+                                                                if (!isDeptCollapsed)
+                                                                  Padding(
+                                                                    padding: const EdgeInsets.only(left: 16.0),
+                                                                    child: Column(
+                                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                                      children: [
+                                                                        ...deptSecs.map((sec) {
+                                                                          final isSecSelected = controller.selectedNodeId == sec.id;
+                                                                          return _buildSectionNode(
+                                                                            sec: sec,
+                                                                            isSelected: isSecSelected,
+                                                                            onSelect: () => controller.selectNode(sec.id),
+                                                                            isDark: isDark,
+                                                                          );
+                                                                        }),
 
-                                              // Render Sections & HOD if not collapsed
-                                              if (!isDeptCollapsed) ...[
-                                                ...deptSecs.map((sec) {
-                                                  final isSecSelected = controller.selectedNodeId == sec.id;
-                                                  return _buildSectionNode(
-                                                    sec: sec,
-                                                    isSelected: isSecSelected,
-                                                    onSelect: () => controller.selectNode(sec.id),
-                                                    isDark: isDark,
-                                                    isIntegrated: isIntegrated,
-                                                  );
-                                                }),
-
-                                                if (hod != null && hod.fullName.isNotEmpty)
-                                                  _buildHodNode(
-                                                    hod: hod,
-                                                    isDark: isDark,
-                                                    isIntegrated: isIntegrated,
-                                                  ),
-                                              ],
-                                            ],
-                                          );
-                                        }),
-                                    ],
-                                  );
-                                }),
-                            ],
+                                                                        if (hod != null && hod.fullName.isNotEmpty)
+                                                                          _buildHodNode(
+                                                                            hod: hod,
+                                                                            isDark: isDark,
+                                                                          ),
+                                                                      ],
+                                                                    ),
+                                                                  ),
+                                                              ],
+                                                            );
+                                                          }).toList(),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                );
+                                              }).toList(),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           );
                         }),
                       ],
@@ -269,18 +281,25 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     );
   }
 
-  Widget _buildStatChip(String label, String value) {
+  Widget _buildStatChip(String label, String value, bool isDark) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Column(
         children: [
-          Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
-          Text(label, style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 10, fontWeight: FontWeight.w600)),
+          Text(value, style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w900, fontSize: 14)),
+          Text(label, style: const TextStyle(color: AppColors.textSecondaryLight, fontSize: 10, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -288,10 +307,10 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
 
   Widget _buildRootNode(String name, bool isDark) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.primary,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: AppColors.primary.withValues(alpha: 0.25),
@@ -302,7 +321,14 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.account_balance_rounded, color: Colors.white, size: 20),
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.account_balance_rounded, color: Colors.white, size: 18),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -327,72 +353,72 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
   }) {
     final isIntegrated = course.type == 'Integrated';
 
-    return Padding(
-      padding: const EdgeInsets.only(left: 12.0, top: 8.0, bottom: 4.0),
-      child: InkWell(
-        onTap: onSelect,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? AppColors.primary.withValues(alpha: 0.12)
-                : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? AppColors.primary : (isDark ? Colors.white10 : Colors.grey.shade300),
-              width: isSelected ? 1.5 : 1,
+    return InkWell(
+      onTap: onSelect,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppColors.primary.withValues(alpha: 0.1)
+              : (isDark ? const Color(0xFF1E293B) : Colors.white),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected ? AppColors.primary : (isDark ? Colors.white10 : Colors.grey.shade200),
+            width: isSelected ? 1.5 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.school_rounded, color: AppColors.primary, size: 16),
             ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.school_rounded, color: AppColors.primary, size: 16),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${course.name} (${course.code})',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isIntegrated ? AppColors.warning.withValues(alpha: 0.12) : AppColors.success.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  isIntegrated ? 'INTEGRATED' : 'INDEPENDENT',
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.bold,
-                    color: isIntegrated ? AppColors.warning : AppColors.success,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${course.name} (${course.code})',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                    overflow: TextOverflow.ellipsis,
                   ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isIntegrated ? AppColors.warning.withValues(alpha: 0.12) : AppColors.success.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(100),
+              ),
+              child: Text(
+                isIntegrated ? 'INTEGRATED' : 'INDEPENDENT',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.bold,
+                  color: isIntegrated ? AppColors.warning : AppColors.success,
                 ),
               ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: onToggle,
-                child: Icon(
-                  isCollapsed ? Icons.add_circle_outline_rounded : Icons.remove_circle_outline_rounded,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
+            ),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: onToggle,
+              child: Icon(
+                isCollapsed ? Icons.add_circle_outline_rounded : Icons.remove_circle_outline_rounded,
+                size: 18,
+                color: AppColors.primary,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -408,17 +434,17 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     required bool isDark,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(left: 28.0, top: 4.0, bottom: 2.0),
+      padding: const EdgeInsets.only(top: 6.0, bottom: 4.0),
       child: InkWell(
         onTap: onSelect,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: isSelected
                 ? AppColors.warning.withValues(alpha: 0.15)
-                : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.amber.shade50.withValues(alpha: 0.5)),
-            borderRadius: BorderRadius.circular(10),
+                : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.amber.shade50.withValues(alpha: 0.4)),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isSelected ? AppColors.warning : (isDark ? Colors.white10 : Colors.amber.shade200),
               width: isSelected ? 1.5 : 1,
@@ -426,27 +452,27 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.schema_rounded, color: AppColors.warning, size: 14),
-              const SizedBox(width: 6),
+              const Icon(Icons.schema_rounded, color: AppColors.warning, size: 15),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '${stage.name}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: AppColors.warning.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
                   'STAGE ${stage.sequence}',
                   style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: AppColors.warning),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 6),
               GestureDetector(
                 onTap: onToggle,
                 child: Icon(
@@ -471,31 +497,28 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     required VoidCallback onToggle,
     required VoidCallback onSelect,
     required bool isDark,
-    required bool isIntegrated,
   }) {
-    final double paddingLeft = isIntegrated ? 44.0 : 28.0;
-
     return Padding(
-      padding: EdgeInsets.only(left: paddingLeft, top: 4.0, bottom: 2.0),
+      padding: const EdgeInsets.only(top: 4.0, bottom: 4.0),
       child: InkWell(
         onTap: onSelect,
         borderRadius: BorderRadius.circular(10),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             color: isSelected
                 ? AppColors.secondary.withValues(alpha: 0.15)
-                : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50),
+                : (isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC)),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isSelected ? AppColors.secondary : (isDark ? Colors.white10 : Colors.grey.shade300),
+              color: isSelected ? AppColors.secondary : (isDark ? Colors.white10 : Colors.grey.shade200),
               width: isSelected ? 1.5 : 1,
             ),
           ),
           child: Row(
             children: [
-              const Icon(Icons.domain_rounded, color: AppColors.secondary, size: 14),
-              const SizedBox(width: 6),
+              const Icon(Icons.domain_rounded, color: AppColors.secondary, size: 15),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '${dept.name} (${dept.code})',
@@ -524,14 +547,12 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     required bool isSelected,
     required VoidCallback onSelect,
     required bool isDark,
-    required bool isIntegrated,
   }) {
-    final double paddingLeft = isIntegrated ? 60.0 : 44.0;
-
     return Padding(
-      padding: EdgeInsets.only(left: paddingLeft, top: 2.0, bottom: 2.0),
+      padding: const EdgeInsets.only(top: 2.0, bottom: 2.0),
       child: InkWell(
         onTap: onSelect,
+        borderRadius: BorderRadius.circular(6),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
@@ -541,7 +562,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.class_rounded, color: AppColors.primary, size: 12),
+              const Icon(Icons.class_rounded, color: AppColors.primary, size: 13),
               const SizedBox(width: 6),
               Text(
                 '${sec.name} (${sec.academicYear})',
@@ -561,12 +582,9 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
   Widget _buildHodNode({
     required dynamic hod,
     required bool isDark,
-    required bool isIntegrated,
   }) {
-    final double paddingLeft = isIntegrated ? 60.0 : 44.0;
-
     return Padding(
-      padding: EdgeInsets.only(left: paddingLeft, top: 2.0, bottom: 2.0),
+      padding: const EdgeInsets.only(top: 2.0, bottom: 2.0),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
@@ -576,7 +594,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.supervisor_account_rounded, color: AppColors.warning, size: 12),
+            const Icon(Icons.supervisor_account_rounded, color: AppColors.warning, size: 13),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
