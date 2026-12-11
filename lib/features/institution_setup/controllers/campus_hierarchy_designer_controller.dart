@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../../models/course_model.dart';
@@ -69,6 +70,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   final HierarchyManagementRepository _repository = FirebaseHierarchyManagementRepository();
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final String institutionId;
+  String get userId => FirebaseAuth.instance.currentUser?.uid ?? '';
 
   int _currentStep = 0; // 0: Courses, 1: Stages, 2: Depts, 3: Sections, 4: HOD Details, 5: Invitations, 6: Review
   int get currentStep => _currentStep;
@@ -131,7 +133,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- 1. LOAD STRUCTURE / DRAFT ---
+  // --- 1. LOAD STRUCTURE / DRAFT (4-TIER RECOVERY) ---
   Future<void> loadDraftOrExistingStructure() async {
     _isLoading = true;
     _errorMessage = null;
@@ -140,28 +142,58 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     try {
       Map<String, dynamic>? data;
 
-      // 1. Try local SharedPreferences first for instant recovery
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final localDataStr = prefs.getString('hierarchy_draft_$institutionId');
-        if (localDataStr != null && localDataStr.isNotEmpty) {
-          data = jsonDecode(localDataStr) as Map<String, dynamic>?;
-        }
-      } catch (_) {}
+      // Tier 1: Local SharedPreferences by User UID
+      if (userId.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final localStr = prefs.getString('hierarchy_draft_user_$userId');
+          if (localStr != null && localStr.isNotEmpty) {
+            data = jsonDecode(localStr) as Map<String, dynamic>?;
+          }
+        } catch (_) {}
+      }
 
-      // 2. Try Firestore draft document
-      try {
-        final draftDoc = await _firestore
-            .collection('colleges')
-            .doc(institutionId)
-            .collection('config')
-            .doc('hierarchy_draft')
-            .get();
+      // Tier 2: Local SharedPreferences by Institution ID
+      if (data == null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final localStr = prefs.getString('hierarchy_draft_$institutionId');
+          if (localStr != null && localStr.isNotEmpty) {
+            data = jsonDecode(localStr) as Map<String, dynamic>?;
+          }
+        } catch (_) {}
+      }
 
-        if (draftDoc.exists && draftDoc.data() != null) {
-          data = draftDoc.data()!;
-        }
-      } catch (_) {}
+      // Tier 3: Firestore User Draft Document
+      if (data == null && userId.isNotEmpty) {
+        try {
+          final userDraftDoc = await _firestore
+              .collection('users')
+              .doc(userId)
+              .collection('drafts')
+              .doc('hierarchy_draft')
+              .get();
+          if (userDraftDoc.exists && userDraftDoc.data() != null) {
+            data = userDraftDoc.data();
+          }
+        } catch (_) {}
+      }
+
+      // Tier 4: Firestore College Draft Document
+      if (data == null) {
+        try {
+          final draftDoc = await _firestore
+              .collection('colleges')
+              .doc(institutionId)
+              .collection('config')
+              .doc('hierarchy_draft')
+              .get();
+
+          if (draftDoc.exists && draftDoc.data() != null) {
+            data = draftDoc.data();
+          }
+        } catch (_) {}
+      }
 
       if (data != null) {
         _currentStep = (data['current_step'] as num?)?.toInt() ?? 0;
@@ -214,7 +246,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         'updated_at': FieldValue.serverTimestamp(),
       };
 
-      // Save to SharedPreferences locally
+      // 1. Save to SharedPreferences locally under BOTH user UID & institutionId
       try {
         final prefs = await SharedPreferences.getInstance();
         final localDataStr = jsonEncode({
@@ -225,16 +257,31 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           'sections': _sections.map((s) => s.toMap()..['id'] = s.id).toList(),
           'hods': _hods.map((key, hod) => MapEntry(key, hod.toMap())),
         });
+        if (userId.isNotEmpty) {
+          await prefs.setString('hierarchy_draft_user_$userId', localDataStr);
+        }
         await prefs.setString('hierarchy_draft_$institutionId', localDataStr);
       } catch (_) {}
 
-      // Save to Cloud Firestore
+      // 2. Save to Firestore under user document
+      if (userId.isNotEmpty) {
+        await _firestore
+            .collection('users')
+            .doc(userId)
+            .collection('drafts')
+            .doc('hierarchy_draft')
+            .set(draftData, SetOptions(merge: true))
+            .catchError((_) {});
+      }
+
+      // 3. Save to Firestore under college document
       await _firestore
           .collection('colleges')
           .doc(institutionId)
           .collection('config')
           .doc('hierarchy_draft')
-          .set(draftData, SetOptions(merge: true));
+          .set(draftData, SetOptions(merge: true))
+          .catchError((_) {});
     } catch (_) {
       // Silent non-blocking background draft save
     }
@@ -663,11 +710,17 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         'updated_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      // 7. Clear draft
+      // 7. Clear drafts locally and on Firestore
       await _firestore.collection('colleges').doc(institutionId).collection('config').doc('hierarchy_draft').delete().catchError((_) {});
+      if (userId.isNotEmpty) {
+        await _firestore.collection('users').doc(userId).collection('drafts').doc('hierarchy_draft').delete().catchError((_) {});
+      }
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('hierarchy_draft_$institutionId');
+        if (userId.isNotEmpty) {
+          await prefs.remove('hierarchy_draft_user_$userId');
+        }
       } catch (_) {}
 
       _successMessage = 'Campus structure finalized and workspace launched successfully!';
