@@ -66,20 +66,12 @@ service cloud.firestore {
 
       allow delete: if isPlatformAdmin();
 
-      match /audit_logs/{logId} {
-        allow read: if isPlatformAdmin() || (
-          isAuthenticated() &&
-          (resource == null || (
-            exists(/databases/$(database)/documents/college_registration_requests/$(requestId)) &&
-            get(/databases/$(database)/documents/college_registration_requests/$(requestId)).data.applicantUid == request.auth.uid
-          ))
-        );
-        allow create: if isPlatformAdmin() || (
+      match /{allSubcollections=**} {
+        allow read, write: if isPlatformAdmin() || (
           isAuthenticated() &&
           exists(/databases/$(database)/documents/college_registration_requests/$(requestId)) &&
           get(/databases/$(database)/documents/college_registration_requests/$(requestId)).data.applicantUid == request.auth.uid
         );
-        allow update, delete: if false;
       }
     }
 
@@ -116,6 +108,10 @@ service cloud.firestore {
       );
 
       allow delete: if isPlatformAdmin();
+
+      match /{allSubcollections=**} {
+        allow read, write: if isAuthenticated() && request.auth.uid == userId;
+      }
     }
 
     // =======================================================================

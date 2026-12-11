@@ -26,6 +26,14 @@ class StageModel {
   });
 
   factory StageModel.fromMap(Map<String, dynamic> map, String id) {
+    DateTime? parseDate(dynamic val) {
+      if (val == null) return null;
+      if (val is Timestamp) return val.toDate();
+      if (val is String) return DateTime.tryParse(val);
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+      return null;
+    }
+
     return StageModel(
       id: id,
       institutionId: map['institution_id'] as String? ?? map['institutionId'] as String? ?? '',
@@ -35,12 +43,8 @@ class StageModel {
       duration: map['duration'] as String? ?? '',
       hasAcademicUnits: map['has_academic_units'] as bool? ?? map['hasAcademicUnits'] as bool? ?? true,
       status: map['status'] as String? ?? 'active',
-      createdAt: map['created_at'] != null
-          ? (map['created_at'] as Timestamp).toDate()
-          : (map['createdAt'] != null ? (map['createdAt'] as Timestamp).toDate() : null),
-      updatedAt: map['updated_at'] != null
-          ? (map['updated_at'] as Timestamp).toDate()
-          : (map['updatedAt'] != null ? (map['updatedAt'] as Timestamp).toDate() : null),
+      createdAt: parseDate(map['created_at'] ?? map['createdAt']),
+      updatedAt: parseDate(map['updated_at'] ?? map['updatedAt']),
     );
   }
 
@@ -55,6 +59,21 @@ class StageModel {
       'status': status,
       'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updated_at': FieldValue.serverTimestamp(),
+    };
+  }
+
+  Map<String, dynamic> toDraftMap() {
+    return {
+      'id': id,
+      'institution_id': institutionId,
+      'course_id': courseId,
+      'name': name,
+      'sequence': sequence,
+      'duration': duration,
+      'has_academic_units': hasAcademicUnits,
+      'status': status,
+      'created_at': createdAt?.toIso8601String() ?? DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
     };
   }
 

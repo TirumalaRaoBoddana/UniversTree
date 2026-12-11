@@ -3,14 +3,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class DepartmentModel {
   final String id;
   final String institutionId;
-  final String courseId; // Refers to the Academic Program
-  final String stageId; // Which stage this unit belongs to (if integrated)
-  final String name; // e.g. "Computer Science & Engineering"
-  final String code; // e.g. "CSE"
-  final String unitType; // "Department", "Branch", "Stream", "Other"
+  final String courseId; // Refers to parent Academic Program
+  final String stageId; // Refers to parent Stage
+  final String name; // e.g. "Computer Science", "Artificial Intelligence"
+  final String code; // e.g. "CSE", "AI"
+  final String unitType; // "Department" | "Branch" | "Stream" | "Specialization"
   final String description;
-  final String? hodFacultyId; // References active HOD faculty profile ID
-  final String status; // "active" | "inactive"
+  final String? hodFacultyId; // Assigned HOD user/faculty ID
+  final String status;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -30,6 +30,14 @@ class DepartmentModel {
   });
 
   factory DepartmentModel.fromMap(Map<String, dynamic> map, String id) {
+    DateTime? parseDate(dynamic val) {
+      if (val == null) return null;
+      if (val is Timestamp) return val.toDate();
+      if (val is String) return DateTime.tryParse(val);
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+      return null;
+    }
+
     return DepartmentModel(
       id: id,
       institutionId: map['institution_id'] as String? ?? map['institutionId'] as String? ?? '',
@@ -41,12 +49,8 @@ class DepartmentModel {
       description: map['description'] as String? ?? '',
       hodFacultyId: map['hod_faculty_id'] as String? ?? map['hodFacultyId'] as String?,
       status: map['status'] as String? ?? 'active',
-      createdAt: map['created_at'] != null
-          ? (map['created_at'] as Timestamp).toDate()
-          : (map['createdAt'] != null ? (map['createdAt'] as Timestamp).toDate() : null),
-      updatedAt: map['updated_at'] != null
-          ? (map['updated_at'] as Timestamp).toDate()
-          : (map['updatedAt'] != null ? (map['updatedAt'] as Timestamp).toDate() : null),
+      createdAt: parseDate(map['created_at'] ?? map['createdAt']),
+      updatedAt: parseDate(map['updated_at'] ?? map['updatedAt']),
     );
   }
 
@@ -66,11 +70,28 @@ class DepartmentModel {
     };
   }
 
+  Map<String, dynamic> toDraftMap() {
+    return {
+      'id': id,
+      'institution_id': institutionId,
+      'course_id': courseId,
+      'stage_id': stageId,
+      'name': name,
+      'code': code,
+      'unit_type': unitType,
+      'description': description,
+      'hod_faculty_id': hodFacultyId,
+      'status': status,
+      'created_at': createdAt?.toIso8601String() ?? DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+  }
+
   DepartmentModel copyWith({
     String? name,
     String? code,
-    String? unitType,
     String? description,
+    String? unitType,
     String? hodFacultyId,
     bool clearHod = false,
     String? status,
@@ -82,8 +103,8 @@ class DepartmentModel {
       stageId: stageId,
       name: name ?? this.name,
       code: code ?? this.code,
-      unitType: unitType ?? this.unitType,
       description: description ?? this.description,
+      unitType: unitType ?? this.unitType,
       hodFacultyId: clearHod ? null : (hodFacultyId ?? this.hodFacultyId),
       status: status ?? this.status,
       createdAt: createdAt,

@@ -36,6 +36,14 @@ class SectionModel {
   });
 
   factory SectionModel.fromMap(Map<String, dynamic> map, String id) {
+    DateTime? parseDate(dynamic val) {
+      if (val == null) return null;
+      if (val is Timestamp) return val.toDate();
+      if (val is String) return DateTime.tryParse(val);
+      if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+      return null;
+    }
+
     return SectionModel(
       id: id,
       institutionId: map['institution_id'] as String? ?? map['institutionId'] as String? ?? '',
@@ -50,12 +58,8 @@ class SectionModel {
       semester: map['semester'] as String? ?? '1',
       capacity: (map['capacity'] as num?)?.toInt() ?? 60,
       status: map['status'] as String? ?? 'active',
-      createdAt: map['created_at'] != null
-          ? (map['created_at'] as Timestamp).toDate()
-          : (map['createdAt'] != null ? (map['createdAt'] as Timestamp).toDate() : null),
-      updatedAt: map['updated_at'] != null
-          ? (map['updated_at'] as Timestamp).toDate()
-          : (map['updatedAt'] != null ? (map['updatedAt'] as Timestamp).toDate() : null),
+      createdAt: parseDate(map['created_at'] ?? map['createdAt']),
+      updatedAt: parseDate(map['updated_at'] ?? map['updatedAt']),
     );
   }
 
@@ -75,6 +79,26 @@ class SectionModel {
       'status': status,
       'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updated_at': FieldValue.serverTimestamp(),
+    };
+  }
+
+  Map<String, dynamic> toDraftMap() {
+    return {
+      'id': id,
+      'institution_id': institutionId,
+      'course_id': courseId,
+      'stage_id': stageId,
+      'department_id': departmentId,
+      'name': name,
+      'code': code,
+      'academic_year': academicYear,
+      'stage_study_year': stageStudyYear,
+      'program_study_year': programStudyYear,
+      'semester': semester,
+      'capacity': capacity,
+      'status': status,
+      'created_at': createdAt?.toIso8601String() ?? DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
     };
   }
 
