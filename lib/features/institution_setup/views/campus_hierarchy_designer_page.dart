@@ -164,6 +164,37 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
       value: _controller!,
       child: Consumer<CampusHierarchyDesignerController>(
         builder: (context, controller, child) {
+          if (!controller.isDraftLoaded) {
+            return AppScaffold(
+              maxWidth: 1280,
+              appBar: AppBar(
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Campus Hierarchy Designer', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    Text(
+                      _collegeName,
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight, fontWeight: FontWeight.normal),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+                automaticallyImplyLeading: false,
+              ),
+              body: const Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 16),
+                    Text('Restoring your workspace...', style: TextStyle(color: AppColors.textSecondaryLight, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ],
+                ),
+              ),
+            );
+          }
+
           return AppScaffold(
             maxWidth: 1280,
             appBar: AppBar(
