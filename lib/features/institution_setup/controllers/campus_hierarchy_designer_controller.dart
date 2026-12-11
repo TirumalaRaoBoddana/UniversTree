@@ -110,8 +110,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   void setStep(int step) {
     if (step >= 0 && step <= 6) {
       _currentStep = step;
-      _autoSaveDraft();
       notifyListeners();
+      _saveDraftToFirestore();
     }
   }
 
@@ -177,8 +177,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
   }
 
-  // --- 2. AUTOMATIC BACKGROUND AUTOSAVE ---
-  Future<void> _autoSaveDraft() async {
+  // --- 2. AUTOMATIC NON-BLOCKING BACKGROUND AUTOSAVE ---
+  Future<void> _saveDraftToFirestore() async {
     try {
       final draftData = {
         'current_step': _currentStep,
@@ -197,24 +197,12 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           .doc('hierarchy_draft')
           .set(draftData, SetOptions(merge: true));
     } catch (_) {
-      // Silent background draft autosave
+      // Silent non-blocking background draft save
     }
   }
 
-  // --- 2. MANUAL SAVE DRAFT ---
   Future<void> saveDraft() async {
-    _isSavingDraft = true;
-    notifyListeners();
-
-    try {
-      await _autoSaveDraft();
-      _successMessage = 'Draft saved successfully.';
-    } catch (e) {
-      _errorMessage = 'Failed to save draft: $e';
-    } finally {
-      _isSavingDraft = false;
-      notifyListeners();
-    }
+    await _saveDraftToFirestore();
   }
 
   // --- 3. COURSE ACTIONS ---
@@ -253,8 +241,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
 
     _selectedNodeId = newCourse.id;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   void updateCourse(String courseId, {String? name, String? code, String? description, String? type}) {
@@ -266,8 +254,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         description: description,
         type: type,
       );
-      _autoSaveDraft();
       notifyListeners();
+      _saveDraftToFirestore();
     }
   }
 
@@ -286,8 +274,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       duration: duration,
     );
     _stages.add(newStage);
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   void updateStage(String stageId, {String? name, int? sequence, String? duration, bool? hasAcademicUnits}) {
@@ -299,8 +287,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         duration: duration,
         hasAcademicUnits: hasAcademicUnits,
       );
-      _autoSaveDraft();
       notifyListeners();
+      _saveDraftToFirestore();
     }
   }
 
@@ -314,8 +302,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           removeDepartment(deptId);
         }
       }
-      _autoSaveDraft();
       notifyListeners();
+      _saveDraftToFirestore();
     }
   }
 
@@ -337,7 +325,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     updateStage(currentStage.id, sequence: targetSeq);
     updateStage(targetStage.id, sequence: currentSeq);
-    _autoSaveDraft();
+    _saveDraftToFirestore();
   }
 
   void removeStage(String stageId) {
@@ -347,8 +335,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
     _stages.removeWhere((s) => s.id == stageId);
     if (_selectedNodeId == stageId) _selectedNodeId = null;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   void removeCourse(String courseId) {
@@ -359,8 +347,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     _courses.removeWhere((c) => c.id == courseId);
     if (_selectedNodeId == courseId) _selectedNodeId = null;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   void setCourseCount(int targetCount) {
@@ -405,8 +393,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _departments.add(newDept);
     _hods[newDept.id] = LocalHodDraft(departmentId: newDept.id);
     _selectedNodeId = newDept.id;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   void updateDepartment(String departmentId, {String? name, String? code, String? description}) {
@@ -417,8 +405,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         code: code?.toUpperCase(),
         description: description,
       );
-      _autoSaveDraft();
       notifyListeners();
+      _saveDraftToFirestore();
     }
   }
 
@@ -427,8 +415,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _hods.remove(departmentId);
     _departments.removeWhere((d) => d.id == departmentId);
     if (_selectedNodeId == departmentId) _selectedNodeId = null;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   // --- 5. SECTION ACTIONS ---
@@ -461,15 +449,15 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     _sections.add(newSec);
     _selectedNodeId = newSec.id;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   void removeSection(String sectionId) {
     _sections.removeWhere((s) => s.id == sectionId);
     if (_selectedNodeId == sectionId) _selectedNodeId = null;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   // --- 6. HOD DETAILS ACTIONS ---
@@ -488,8 +476,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     if (employeeId != null) hod.employeeId = employeeId.trim();
     if (designation != null) hod.designation = designation;
     if (employmentType != null) hod.employmentType = employmentType;
-    _autoSaveDraft();
     notifyListeners();
+    _saveDraftToFirestore();
   }
 
   // --- 7. GENERATE HOD INVITATION LINK VIA BACKEND ---
@@ -519,7 +507,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       );
 
       hod.invitationStatus = 'pending';
-      _autoSaveDraft();
+      _saveDraftToFirestore();
       _successMessage = 'HOD Invitation generated and email dispatched to ${hod.email}.';
     } catch (e) {
       hod.invitationStatus = 'failed';
