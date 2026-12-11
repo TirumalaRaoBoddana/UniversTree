@@ -867,7 +867,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                                 ),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                                  child: Text('$_sectionCount', style: const TextStyle(fontWeight: FontWeight.extrabold, fontSize: 16)),
+                                  child: Text('$_sectionCount', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                                 ),
                                 InkWell(
                                   onTap: () { if (_sectionCount < 26) setState(() => _sectionCount++); },
