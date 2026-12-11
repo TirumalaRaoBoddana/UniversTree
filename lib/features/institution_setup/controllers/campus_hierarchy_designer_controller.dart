@@ -223,6 +223,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     required String code,
     String description = '',
     String type = 'Independent',
+    String duration = '4 years',
   }) {
     if (name.trim().isEmpty) return;
 
@@ -244,10 +245,11 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         courseId: newCourse.id,
         name: 'Main Program',
         sequence: 1,
+        duration: duration,
       ));
     } else {
-      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Pre-University', sequence: 1));
-      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Undergraduate', sequence: 2));
+      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Pre-University', sequence: 1, duration: '2 years'));
+      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Undergraduate', sequence: 2, duration: '4 years'));
     }
 
     _selectedNodeId = newCourse.id;

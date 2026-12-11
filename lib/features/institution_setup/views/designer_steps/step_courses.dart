@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -27,6 +28,8 @@ class StepCourses extends StatelessWidget {
     final codeCtrl = TextEditingController(text: defaultCode ?? '');
     final descCtrl = TextEditingController();
     String typeSelection = 'Independent';
+    int durationYears = 4;
+    final durCtrl = TextEditingController(text: '4');
 
     final suggestions = [
       {'name': 'Engineering', 'code': 'ENG'},
@@ -249,9 +252,91 @@ class StepCourses extends StatelessWidget {
                       ],
                     ),
 
+                    if (typeSelection == 'Independent') ...[
+                      AppSpacing.verticalLg,
+                      const Text('Program Duration (Years):', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          InkWell(
+                            onTap: () {
+                              if (durationYears > 1) {
+                                setState(() {
+                                  durationYears--;
+                                  durCtrl.text = '$durationYears';
+                                });
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade300),
+                              ),
+                              child: const Icon(Icons.remove_rounded, size: 20, color: AppColors.primary),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 70,
+                            child: TextField(
+                              controller: durCtrl,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                              onChanged: (val) {
+                                final parsed = int.tryParse(val);
+                                if (parsed != null && parsed > 0) {
+                                  setState(() => durationYears = parsed);
+                                }
+                              },
+                              decoration: InputDecoration(
+                                contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                                filled: true,
+                                fillColor: isDark ? AppColors.surfaceDark : Colors.grey.shade50,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          InkWell(
+                            onTap: () {
+                              setState(() {
+                                durationYears++;
+                                durCtrl.text = '$durationYears';
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade300),
+                              ),
+                              child: const Icon(Icons.add_rounded, size: 20, color: AppColors.primary),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            durationYears == 1 ? 'Year' : 'Years',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ],
+                      ),
+                    ],
+
                     AppSpacing.verticalXl,
 
-                    // Action Buttons Row
+                    // Action Buttons
                     Row(
                       children: [
                         Expanded(
@@ -275,6 +360,7 @@ class StepCourses extends StatelessWidget {
                                   code: codeCtrl.text.isNotEmpty ? codeCtrl.text : _deriveCode(nameCtrl.text),
                                   description: descCtrl.text,
                                   type: typeSelection,
+                                  duration: '$durationYears ${durationYears == 1 ? 'year' : 'years'}',
                                 );
                                 Navigator.pop(ctx);
                               }

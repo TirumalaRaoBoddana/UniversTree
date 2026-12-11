@@ -17,6 +17,12 @@ class StepStages extends StatelessWidget {
     required this.onBack,
   });
 
+  int _getYearsCount(String durationStr) {
+    final clean = durationStr.replaceAll(RegExp(r'[^0-9]'), '');
+    final parsed = int.tryParse(clean);
+    return (parsed != null && parsed > 0) ? parsed : 1;
+  }
+
   void _showAddStageDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId) {
     final nameCtrl = TextEditingController();
     int durationYears = 1;
@@ -318,21 +324,84 @@ class StepStages extends StatelessWidget {
                   const SizedBox(height: 12),
 
                   if (!isIntegrated)
-                    Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.check_circle_outline_rounded, size: 16, color: AppColors.success),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Standard independent program. Using default single stage "${courseStages.firstOrNull?.name ?? 'Main Program'}".',
-                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryLight),
-                            ),
+                    ...[
+                      Builder(builder: (context) {
+                        final mainStage = courseStages.firstOrNull;
+                        if (mainStage == null) return const SizedBox.shrink();
+
+                        final currentYears = _getYearsCount(mainStage.duration);
+
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
                           ),
-                        ],
-                      ),
-                    )
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.success),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Independent Program Duration',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  const Text('Duration:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                                  const SizedBox(width: 12),
+                                  InkWell(
+                                    onTap: () {
+                                      if (currentYears > 1) {
+                                        controller.updateStage(mainStage.id, duration: '${currentYears - 1} years');
+                                      }
+                                    },
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(6),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(Icons.remove_rounded, size: 16, color: AppColors.primary),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    child: Text(
+                                      '$currentYears ${currentYears == 1 ? 'Year' : 'Years'}',
+                                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: () {
+                                      controller.updateStage(mainStage.id, duration: '${currentYears + 1} years');
+                                    },
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(6),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(Icons.add_rounded, size: 16, color: AppColors.primary),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ]
                   else ...[
                     // List of Stages for this Integrated Course
                     if (courseStages.isEmpty)
