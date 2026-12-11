@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -23,11 +24,119 @@ class StepSections extends StatefulWidget {
 
 class _StepSectionsState extends State<StepSections> {
   int _activeCourseIndex = 0;
+  final Set<String> _sessionAddedYears = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final currentYear = DateTime.now().year;
+    _sessionAddedYears.add('$currentYear-${currentYear + 1}');
+  }
 
   int _getYearsCount(String durationStr) {
     final clean = durationStr.replaceAll(RegExp(r'[^0-9]'), '');
     final parsed = int.tryParse(clean);
     return (parsed != null && parsed > 0) ? parsed : 1;
+  }
+
+  void _showAddAcademicYearDialog() {
+    int startYear = DateTime.now().year;
+    int endYear = startYear + 1;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setState) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.calendar_month_rounded, color: AppColors.primary),
+                      SizedBox(width: 8),
+                      Text('Configure Academic Year', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Select the calendar start and end year.', style: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight)),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: startYear,
+                          decoration: InputDecoration(
+                            labelText: 'Start Year',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          items: List.generate(20, (i) => DateTime.now().year - 10 + i).map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() {
+                                startYear = v;
+                                if (endYear <= startYear) endYear = startYear + 1;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text('to', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                      ),
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: endYear,
+                          decoration: InputDecoration(
+                            labelText: 'End Year',
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          items: List.generate(20, (i) => startYear + 1 + i).map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => endYear = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () {
+                          this.setState(() {
+                            _sessionAddedYears.add('$startYear-$endYear');
+                          });
+                          Navigator.pop(ctx);
+                        },
+                        child: const Text('Add Year', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showAddSectionDialog({
@@ -38,6 +147,7 @@ class _StepSectionsState extends State<StepSections> {
     required String departmentId,
     required int stageStudyYear,
     required String stageName,
+    required String academicYear,
   }) {
     showDialog(
       context: context,
@@ -48,6 +158,7 @@ class _StepSectionsState extends State<StepSections> {
         departmentId: departmentId,
         stageStudyYear: stageStudyYear,
         stageName: stageName,
+        academicYear: academicYear,
       ),
     );
   }
@@ -62,9 +173,9 @@ class _StepSectionsState extends State<StepSections> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (courses.isEmpty) {
-      return Center(
+      return const Center(
         child: Padding(
-          padding: const EdgeInsets.all(32.0),
+          padding: EdgeInsets.all(32.0),
           child: Text('No courses available to configure sections.', style: TextStyle(color: AppColors.textSecondaryLight)),
         ),
       );
@@ -80,18 +191,36 @@ class _StepSectionsState extends State<StepSections> {
     final courseStages = stages.where((s) => s.courseId == activeCourse.id).toList();
     courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
 
+    // Aggregate unique academic years across all sections + session added ones
+    final Set<String> existingYears = sections.map((s) => s.academicYear).toSet();
+    final List<String> allAcademicYears = {...existingYears, ..._sessionAddedYears}.toList();
+    allAcademicYears.sort((a, b) => b.compareTo(a)); // Descending order (newest first)
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Step 4: Section Configuration',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'Step 4: Section Configuration',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                ),
+              ),
+              AppButton(
+                label: 'Add Academic Year',
+                icon: Icons.calendar_today_rounded,
+                height: 38,
+                onPressed: _showAddAcademicYearDialog,
+              ),
+            ],
           ),
           AppSpacing.verticalXs,
           Text(
-            'Configure class sections dynamically for each study year. Process one program at a time.',
+            'Sections are categorized by Academic Year. Configure sections independently for each study year. Process one program at a time.',
             style: TextStyle(color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight, fontSize: 13.5),
           ),
           AppSpacing.verticalLg,
@@ -105,8 +234,6 @@ class _StepSectionsState extends State<StepSections> {
               itemBuilder: (context, index) {
                 final course = courses[index];
                 final isActive = index == _activeCourseIndex;
-
-                // Check if sections are completely configured for this course (basic proxy check)
                 final hasSections = sections.any((s) => s.courseId == course.id);
 
                 return Padding(
@@ -211,7 +338,7 @@ class _StepSectionsState extends State<StepSections> {
                     final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
                     final yearsCount = _getYearsCount(stage.duration);
 
-                    // If stage has no departments, show direct stage-level study years & sections!
+                    // --- DIRECT STAGE (NO DEPARTMENTS) ---
                     if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
                       return Container(
                         margin: const EdgeInsets.only(bottom: 16),
@@ -239,81 +366,108 @@ class _StepSectionsState extends State<StepSections> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 8),
 
-                            // Study Years Loop (1 to yearsCount)
-                            ...List.generate(yearsCount, (yIndex) {
-                              final studyYear = yIndex + 1;
-                              final yearSections = sections.where((s) => s.stageId == stage.id && s.departmentId.isEmpty && s.stageStudyYear == studyYear).toList();
-
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
-                                  boxShadow: [
-                                    BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 4, offset: const Offset(0, 1)),
-                                  ],
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            // Iterate globally active Academic Years
+                            ...allAcademicYears.map((academicYear) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    margin: const EdgeInsets.only(top: 16, bottom: 8),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: isDark ? AppColors.primary.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Expanded(
-                                          child: Text(
-                                            'Study Year $studyYear (${stage.name})',
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.primary),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        ElevatedButton.icon(
-                                          icon: const Icon(Icons.add_rounded, size: 16),
-                                          label: const Text('Add Sections', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                                            foregroundColor: AppColors.primary,
-                                            elevation: 0,
-                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                                          ),
-                                          onPressed: () => _showAddSectionDialog(
-                                            context: context,
-                                            controller: controller,
-                                            courseId: activeCourse.id,
-                                            stageId: stage.id,
-                                            departmentId: '',
-                                            stageStudyYear: studyYear,
-                                            stageName: stage.name,
-                                          ),
-                                        ),
+                                        const Icon(Icons.calendar_month_rounded, size: 14, color: AppColors.primary),
+                                        const SizedBox(width: 6),
+                                        Text('Academic Year: $academicYear', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 12)),
                                       ],
                                     ),
-                                    const SizedBox(height: 10),
+                                  ),
 
-                                    if (yearSections.isEmpty)
-                                      const Text('No sections configured for this year yet.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondaryLight, fontStyle: FontStyle.italic))
-                                    else
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: yearSections.map((sec) {
-                                          return Chip(
-                                            avatar: const Icon(Icons.class_rounded, size: 14, color: AppColors.primary),
-                                            label: Text('${sec.name} (${sec.academicYear})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                            onDeleted: () => controller.removeSection(sec.id),
-                                            deleteIcon: const Icon(Icons.cancel_rounded, size: 16),
-                                            backgroundColor: AppColors.primary.withValues(alpha: 0.08),
-                                            side: BorderSide(color: AppColors.primary.withValues(alpha: 0.2)),
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                          );
-                                        }).toList(),
+                                  // Study Years Loop (1 to yearsCount)
+                                  ...List.generate(yearsCount, (yIndex) {
+                                    final studyYear = yIndex + 1;
+                                    final yearSections = sections.where((s) => s.stageId == stage.id && s.departmentId.isEmpty && s.stageStudyYear == studyYear && s.academicYear == academicYear).toList();
+
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 12),
+                                      padding: const EdgeInsets.all(14),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                                        boxShadow: [
+                                          BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 4, offset: const Offset(0, 1)),
+                                        ],
                                       ),
-                                  ],
-                                ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  'Study Year $studyYear (${stage.name})',
+                                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.primary),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              ElevatedButton.icon(
+                                                icon: const Icon(Icons.add_rounded, size: 16),
+                                                label: const Text('Add Sections', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                                                  foregroundColor: AppColors.primary,
+                                                  elevation: 0,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                                ),
+                                                onPressed: () => _showAddSectionDialog(
+                                                  context: context,
+                                                  controller: controller,
+                                                  courseId: activeCourse.id,
+                                                  stageId: stage.id,
+                                                  departmentId: '',
+                                                  stageStudyYear: studyYear,
+                                                  stageName: stage.name,
+                                                  academicYear: academicYear,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+
+                                          if (yearSections.isEmpty)
+                                            const Text('No sections configured for this year yet.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondaryLight, fontStyle: FontStyle.italic))
+                                          else
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 8,
+                                              children: yearSections.map((sec) {
+                                                return Chip(
+                                                  avatar: const Icon(Icons.class_rounded, size: 14, color: AppColors.primary),
+                                                  label: Text('${sec.name} (${sec.code})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                                  onDeleted: () => controller.removeSection(sec.id),
+                                                  deleteIcon: const Icon(Icons.cancel_rounded, size: 16),
+                                                  backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+                                                  side: BorderSide(color: AppColors.primary.withValues(alpha: 0.2)),
+                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                );
+                                              }).toList(),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                                ],
                               );
                             }),
                           ],
@@ -321,7 +475,7 @@ class _StepSectionsState extends State<StepSections> {
                       );
                     }
 
-                    // Otherwise, render sections under each department grouped by Study Year
+                    // --- WITH DEPARTMENTS ---
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -359,80 +513,108 @@ class _StepSectionsState extends State<StepSections> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 8),
 
-                                // Study Years Loop for Department (1 to yearsCount)
-                                ...List.generate(yearsCount, (yIndex) {
-                                  final studyYear = yIndex + 1;
-                                  final deptYearSections = sections.where((s) => s.departmentId == dept.id && s.stageStudyYear == studyYear).toList();
-
-                                  return Container(
-                                    margin: const EdgeInsets.only(bottom: 12),
-                                    padding: const EdgeInsets.all(14),
-                                    decoration: BoxDecoration(
-                                      color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
-                                      boxShadow: [
-                                        BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 4, offset: const Offset(0, 1)),
-                                      ],
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                // Iterate globally active Academic Years
+                                ...allAcademicYears.map((academicYear) {
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 16, bottom: 8),
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: isDark ? AppColors.secondary.withValues(alpha: 0.15) : AppColors.secondary.withValues(alpha: 0.08),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: AppColors.secondary.withValues(alpha: 0.2)),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Expanded(
-                                              child: Text(
-                                                'Academic Year $studyYear (Year $studyYear)',
-                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AppColors.secondary),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            ElevatedButton.icon(
-                                              icon: const Icon(Icons.add_rounded, size: 16),
-                                              label: const Text('Add Sections', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: AppColors.secondary.withValues(alpha: 0.1),
-                                                foregroundColor: AppColors.secondary,
-                                                elevation: 0,
-                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                                              ),
-                                              onPressed: () => _showAddSectionDialog(
-                                                context: context,
-                                                controller: controller,
-                                                courseId: activeCourse.id,
-                                                stageId: stage.id,
-                                                departmentId: dept.id,
-                                                stageStudyYear: studyYear,
-                                                stageName: '${dept.name} - Year $studyYear',
-                                              ),
-                                            ),
+                                            const Icon(Icons.calendar_month_rounded, size: 14, color: AppColors.secondary),
+                                            const SizedBox(width: 6),
+                                            Text('Academic Year: $academicYear', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.secondary, fontSize: 12)),
                                           ],
                                         ),
-                                        const SizedBox(height: 10),
+                                      ),
 
-                                        if (deptYearSections.isEmpty)
-                                          const Text('No sections configured for this year yet.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondaryLight, fontStyle: FontStyle.italic))
-                                        else
-                                          Wrap(
-                                            spacing: 8,
-                                            runSpacing: 8,
-                                            children: deptYearSections.map((sec) {
-                                              return Chip(
-                                                avatar: const Icon(Icons.class_rounded, size: 13, color: AppColors.primary),
-                                                label: Text('${sec.name} (${sec.academicYear})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                                onDeleted: () => controller.removeSection(sec.id),
-                                                deleteIcon: const Icon(Icons.cancel_rounded, size: 15),
-                                                backgroundColor: AppColors.primary.withValues(alpha: 0.08),
-                                                side: BorderSide(color: AppColors.primary.withValues(alpha: 0.2)),
-                                              );
-                                            }).toList(),
+                                      // Study Years Loop for Department (1 to yearsCount)
+                                      ...List.generate(yearsCount, (yIndex) {
+                                        final studyYear = yIndex + 1;
+                                        final deptYearSections = sections.where((s) => s.departmentId == dept.id && s.stageStudyYear == studyYear && s.academicYear == academicYear).toList();
+
+                                        return Container(
+                                          margin: const EdgeInsets.only(bottom: 12),
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+                                            borderRadius: BorderRadius.circular(14),
+                                            border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                                            boxShadow: [
+                                              BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 4, offset: const Offset(0, 1)),
+                                            ],
                                           ),
-                                      ],
-                                    ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      'Study Year $studyYear',
+                                                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.secondary),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  ElevatedButton.icon(
+                                                    icon: const Icon(Icons.add_rounded, size: 16),
+                                                    label: const Text('Add Sections', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                                    style: ElevatedButton.styleFrom(
+                                                      backgroundColor: AppColors.secondary.withValues(alpha: 0.1),
+                                                      foregroundColor: AppColors.secondary,
+                                                      elevation: 0,
+                                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                                                    ),
+                                                    onPressed: () => _showAddSectionDialog(
+                                                      context: context,
+                                                      controller: controller,
+                                                      courseId: activeCourse.id,
+                                                      stageId: stage.id,
+                                                      departmentId: dept.id,
+                                                      stageStudyYear: studyYear,
+                                                      stageName: '${dept.name} - Year $studyYear',
+                                                      academicYear: academicYear,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 10),
+
+                                              if (deptYearSections.isEmpty)
+                                                const Text('No sections configured for this year yet.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondaryLight, fontStyle: FontStyle.italic))
+                                              else
+                                                Wrap(
+                                                  spacing: 8,
+                                                  runSpacing: 8,
+                                                  children: deptYearSections.map((sec) {
+                                                    return Chip(
+                                                      avatar: const Icon(Icons.class_rounded, size: 13, color: AppColors.secondary),
+                                                      label: Text('${sec.name} (${sec.code})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                                      onDeleted: () => controller.removeSection(sec.id),
+                                                      deleteIcon: const Icon(Icons.cancel_rounded, size: 15),
+                                                      backgroundColor: AppColors.secondary.withValues(alpha: 0.08),
+                                                      side: BorderSide(color: AppColors.secondary.withValues(alpha: 0.2)),
+                                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                    );
+                                                  }).toList(),
+                                                ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                    ],
                                   );
                                 }),
                               ],
@@ -487,6 +669,7 @@ class _AddSectionDialog extends StatefulWidget {
   final String departmentId;
   final int stageStudyYear;
   final String stageName;
+  final String academicYear;
 
   const _AddSectionDialog({
     required this.controller,
@@ -495,6 +678,7 @@ class _AddSectionDialog extends StatefulWidget {
     required this.departmentId,
     required this.stageStudyYear,
     required this.stageName,
+    required this.academicYear,
   });
 
   @override
@@ -502,30 +686,17 @@ class _AddSectionDialog extends StatefulWidget {
 }
 
 class _AddSectionDialogState extends State<_AddSectionDialog> {
-  late int _startYear;
-  late int _endYear;
-
   bool _isAutoGenerate = true;
   int _sectionCount = 3;
   String _namingStyle = 'Uppercase (A, B, C)';
   final _prefixCtrl = TextEditingController(text: 'Section');
-  final _codePrefixCtrl = TextEditingController(text: 'SEC');
 
   final _customNameCtrl = TextEditingController();
   final _customCodeCtrl = TextEditingController();
 
   @override
-  void initState() {
-    super.initState();
-    final currentYear = DateTime.now().year;
-    _startYear = currentYear;
-    _endYear = currentYear + 1;
-  }
-
-  @override
   void dispose() {
     _prefixCtrl.dispose();
-    _codePrefixCtrl.dispose();
     _customNameCtrl.dispose();
     _customCodeCtrl.dispose();
     super.dispose();
@@ -578,7 +749,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         Text(
-                          'Year ${widget.stageStudyYear} • ${widget.stageName}',
+                          'Year ${widget.stageStudyYear} • ${widget.academicYear} • ${widget.stageName}',
                           style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -601,53 +772,6 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Academic Year Calendar Selectors
-                      const Text('Academic Year', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<int>(
-                              initialValue: _startYear,
-                              decoration: InputDecoration(
-                                labelText: 'Start Year',
-                                isDense: true,
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              items: List.generate(10, (i) => DateTime.now().year - 2 + i).map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() {
-                                    _startYear = v;
-                                    if (_endYear <= _startYear) _endYear = _startYear + 1;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 12),
-                            child: Text('to', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
-                          ),
-                          Expanded(
-                            child: DropdownButtonFormField<int>(
-                              initialValue: _endYear,
-                              decoration: InputDecoration(
-                                labelText: 'End Year',
-                                isDense: true,
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              items: List.generate(10, (i) => _startYear + 1 + i).map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
-                              onChanged: (v) {
-                                if (v != null) setState(() => _endYear = v);
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      AppSpacing.verticalLg,
-
                       // Segmented Control
                       Container(
                         padding: const EdgeInsets.all(4),
@@ -700,7 +824,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                           children: [
                             Expanded(
                               child: DropdownButtonFormField<String>(
-                                initialValue: _namingStyle,
+                                value: _namingStyle,
                                 decoration: InputDecoration(
                                   labelText: 'Section Naming Style',
                                   isDense: true,
@@ -743,7 +867,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                                 ),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                                  child: Text('$_sectionCount', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                                  child: Text('$_sectionCount', style: const TextStyle(fontWeight: FontWeight.extrabold, fontSize: 16)),
                                 ),
                                 InkWell(
                                   onTap: () { if (_sectionCount < 26) setState(() => _sectionCount++); },
@@ -824,8 +948,6 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       onPressed: () {
-                        final academicYear = '$_startYear-$_endYear';
-
                         if (_isAutoGenerate) {
                           for(int i = 0; i < _sectionCount; i++) {
                             final suffix = _getSuffix(i);
@@ -839,7 +961,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                               departmentId: widget.departmentId,
                               name: name,
                               code: code,
-                              academicYear: academicYear,
+                              academicYear: widget.academicYear,
                               stageStudyYear: widget.stageStudyYear,
                             );
                           }
@@ -851,7 +973,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                               departmentId: widget.departmentId,
                               name: _customNameCtrl.text.trim(),
                               code: _customCodeCtrl.text.isNotEmpty ? _customCodeCtrl.text.trim().toUpperCase() : _customNameCtrl.text.trim().replaceAll(' ', '').toUpperCase(),
-                              academicYear: academicYear,
+                              academicYear: widget.academicYear,
                               stageStudyYear: widget.stageStudyYear,
                             );
                           }
