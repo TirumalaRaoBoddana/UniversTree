@@ -238,30 +238,27 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     try {
       final draftData = {
         'current_step': _currentStep,
-        'courses': _courses.map((c) => c.toMap()..['id'] = c.id).toList(),
-        'stages': _stages.map((s) => s.toMap()..['id'] = s.id).toList(),
-        'departments': _departments.map((d) => d.toMap()..['id'] = d.id).toList(),
-        'sections': _sections.map((s) => s.toMap()..['id'] = s.id).toList(),
+        'courses': _courses.map((c) => c.toDraftMap()).toList(),
+        'stages': _stages.map((s) => s.toDraftMap()).toList(),
+        'departments': _departments.map((d) => d.toDraftMap()).toList(),
+        'sections': _sections.map((s) => s.toDraftMap()).toList(),
         'hods': _hods.map((key, hod) => MapEntry(key, hod.toMap())),
-        'updated_at': FieldValue.serverTimestamp(),
       };
 
       // 1. Save to SharedPreferences locally under BOTH user UID & institutionId
       try {
         final prefs = await SharedPreferences.getInstance();
-        final localDataStr = jsonEncode({
-          'current_step': _currentStep,
-          'courses': _courses.map((c) => c.toMap()..['id'] = c.id).toList(),
-          'stages': _stages.map((s) => s.toMap()..['id'] = s.id).toList(),
-          'departments': _departments.map((d) => d.toMap()..['id'] = d.id).toList(),
-          'sections': _sections.map((s) => s.toMap()..['id'] = s.id).toList(),
-          'hods': _hods.map((key, hod) => MapEntry(key, hod.toMap())),
-        });
+        final localDataStr = jsonEncode(draftData);
         if (userId.isNotEmpty) {
           await prefs.setString('hierarchy_draft_user_$userId', localDataStr);
         }
         await prefs.setString('hierarchy_draft_$institutionId', localDataStr);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Local draft save error: $e');
+      }
+      
+      // Inject FieldValue for Firestore writes
+      draftData['updated_at'] = FieldValue.serverTimestamp();
 
       // 2. Save to Firestore under user document
       if (userId.isNotEmpty) {
@@ -282,8 +279,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           .doc('hierarchy_draft')
           .set(draftData, SetOptions(merge: true))
           .catchError((_) {});
-    } catch (_) {
-      // Silent non-blocking background draft save
+    } catch (e) {
+      debugPrint('Firestore draft save error: $e');
     }
   }
 
