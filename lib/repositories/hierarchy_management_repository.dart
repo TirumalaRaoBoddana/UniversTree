@@ -46,6 +46,8 @@ abstract class HierarchyManagementRepository {
     required String name,
     required String code,
     required String academicYear,
+    int stageStudyYear = 1,
+    int programStudyYear = 1,
     String semester = '1',
   });
 
@@ -224,6 +226,8 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     required String name,
     required String code,
     required String academicYear,
+    int stageStudyYear = 1,
+    int programStudyYear = 1,
     String semester = '1',
   }) async {
     final callable = _functions.httpsCallable('createSection');
@@ -235,6 +239,8 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
       'name': name,
       'code': code,
       'academicYear': academicYear,
+      'stageStudyYear': stageStudyYear,
+      'programStudyYear': programStudyYear,
       'semester': semester,
     });
     return result.data['sectionId'] as String;

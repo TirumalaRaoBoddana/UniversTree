@@ -68,7 +68,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final String institutionId;
 
-  int _currentStep = 0; // 0: Courses, 1: Depts, 2: Sections, 3: HOD Details, 4: Invitations, 5: Review
+  int _currentStep = 0; // 0: Courses, 1: Stages, 2: Depts, 3: Sections, 4: HOD Details, 5: Invitations, 6: Review
   int get currentStep => _currentStep;
 
   bool _isLoading = false;
@@ -108,8 +108,9 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   }
 
   void setStep(int step) {
-    if (step >= 0 && step <= 5) {
+    if (step >= 0 && step <= 6) {
       _currentStep = step;
+      _autoSaveDraft();
       notifyListeners();
     }
   }
@@ -176,11 +177,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
   }
 
-  // --- 2. SAVE DRAFT ---
-  Future<void> saveDraft() async {
-    _isSavingDraft = true;
-    notifyListeners();
-
+  // --- 2. AUTOMATIC BACKGROUND AUTOSAVE ---
+  Future<void> _autoSaveDraft() async {
     try {
       final draftData = {
         'current_step': _currentStep,
@@ -198,7 +196,18 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           .collection('config')
           .doc('hierarchy_draft')
           .set(draftData, SetOptions(merge: true));
+    } catch (_) {
+      // Silent background draft autosave
+    }
+  }
 
+  // --- 2. MANUAL SAVE DRAFT ---
+  Future<void> saveDraft() async {
+    _isSavingDraft = true;
+    notifyListeners();
+
+    try {
+      await _autoSaveDraft();
       _successMessage = 'Draft saved successfully.';
     } catch (e) {
       _errorMessage = 'Failed to save draft: $e';
@@ -227,7 +236,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     );
 
     _courses.add(newCourse);
-    
+
     if (type == 'Independent') {
       _stages.add(StageModel(
         id: 'stage_${const Uuid().v4().substring(0, 8)}',
@@ -242,6 +251,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
 
     _selectedNodeId = newCourse.id;
+    _autoSaveDraft();
     notifyListeners();
   }
 
@@ -254,6 +264,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         description: description,
         type: type,
       );
+      _autoSaveDraft();
       notifyListeners();
     }
   }
@@ -273,6 +284,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       duration: duration,
     );
     _stages.add(newStage);
+    _autoSaveDraft();
     notifyListeners();
   }
 
@@ -285,6 +297,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         duration: duration,
         hasAcademicUnits: hasAcademicUnits,
       );
+      _autoSaveDraft();
       notifyListeners();
     }
   }
@@ -299,6 +312,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           removeDepartment(deptId);
         }
       }
+      _autoSaveDraft();
       notifyListeners();
     }
   }
@@ -321,21 +335,21 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     updateStage(currentStage.id, sequence: targetSeq);
     updateStage(targetStage.id, sequence: currentSeq);
+    _autoSaveDraft();
   }
 
   void removeStage(String stageId) {
-    // Cascading remove departments under this stage
     final deptsToRemove = _departments.where((d) => d.stageId == stageId).map((d) => d.id).toList();
     for (var deptId in deptsToRemove) {
       removeDepartment(deptId);
     }
     _stages.removeWhere((s) => s.id == stageId);
     if (_selectedNodeId == stageId) _selectedNodeId = null;
+    _autoSaveDraft();
     notifyListeners();
   }
 
   void removeCourse(String courseId) {
-    // Cascading remove stages and descendants
     final stagesToRemove = _stages.where((s) => s.courseId == courseId).map((s) => s.id).toList();
     for (var stageId in stagesToRemove) {
       removeStage(stageId);
@@ -343,6 +357,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     _courses.removeWhere((c) => c.id == courseId);
     if (_selectedNodeId == courseId) _selectedNodeId = null;
+    _autoSaveDraft();
     notifyListeners();
   }
 
@@ -388,6 +403,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _departments.add(newDept);
     _hods[newDept.id] = LocalHodDraft(departmentId: newDept.id);
     _selectedNodeId = newDept.id;
+    _autoSaveDraft();
     notifyListeners();
   }
 
@@ -399,38 +415,18 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         code: code?.toUpperCase(),
         description: description,
       );
+      _autoSaveDraft();
       notifyListeners();
     }
   }
 
   void removeDepartment(String departmentId) {
-    // Cascading remove sections and HOD
     _sections.removeWhere((s) => s.departmentId == departmentId);
     _hods.remove(departmentId);
     _departments.removeWhere((d) => d.id == departmentId);
     if (_selectedNodeId == departmentId) _selectedNodeId = null;
+    _autoSaveDraft();
     notifyListeners();
-  }
-
-  void setDepartmentCountForStage(String courseId, String stageId, int targetCount) {
-    if (targetCount < 0) return;
-
-    final stageDepts = _departments.where((d) => d.stageId == stageId).toList();
-    if (targetCount > stageDepts.length) {
-      final diff = targetCount - stageDepts.length;
-      final defaultDepts = ['Computer Science', 'Artificial Intelligence', 'Electronics & Communication', 'Mechanical', 'Electrical', 'Civil', 'Mathematics', 'Physics'];
-      for (int i = 0; i < diff; i++) {
-        final num = stageDepts.length + i + 1;
-        final name = (num - 1) < defaultDepts.length ? defaultDepts[num - 1] : 'Department $num';
-        final code = name.length >= 3 ? name.replaceAll(' ', '').substring(0, 3).toUpperCase() : 'DEP$num';
-        addDepartment(courseId: courseId, stageId: stageId, name: name, code: code);
-      }
-    } else if (targetCount < stageDepts.length) {
-      final toRemove = stageDepts.sublist(targetCount);
-      for (var d in toRemove) {
-        removeDepartment(d.id);
-      }
-    }
   }
 
   // --- 5. SECTION ACTIONS ---
@@ -463,40 +459,15 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     _sections.add(newSec);
     _selectedNodeId = newSec.id;
+    _autoSaveDraft();
     notifyListeners();
   }
 
   void removeSection(String sectionId) {
     _sections.removeWhere((s) => s.id == sectionId);
     if (_selectedNodeId == sectionId) _selectedNodeId = null;
+    _autoSaveDraft();
     notifyListeners();
-  }
-
-  void setSectionCountForDepartment(String courseId, String stageId, String departmentId, int targetCount, String academicYear) {
-    if (targetCount < 0) return;
-
-    final deptSections = _sections.where((s) => s.departmentId == departmentId).toList();
-    if (targetCount > deptSections.length) {
-      final diff = targetCount - deptSections.length;
-      final sectionLabels = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
-      for (int i = 0; i < diff; i++) {
-        final num = deptSections.length + i;
-        final label = num < sectionLabels.length ? sectionLabels[num] : '${num + 1}';
-        addSection(
-          courseId: courseId,
-          stageId: stageId,
-          departmentId: departmentId,
-          name: 'Section $label',
-          code: 'SEC_$label',
-          academicYear: academicYear,
-        );
-      }
-    } else if (targetCount < deptSections.length) {
-      final toRemove = deptSections.sublist(targetCount);
-      for (var s in toRemove) {
-        removeSection(s.id);
-      }
-    }
   }
 
   // --- 6. HOD DETAILS ACTIONS ---
@@ -515,6 +486,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     if (employeeId != null) hod.employeeId = employeeId.trim();
     if (designation != null) hod.designation = designation;
     if (employmentType != null) hod.employmentType = employmentType;
+    _autoSaveDraft();
     notifyListeners();
   }
 
@@ -545,6 +517,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       );
 
       hod.invitationStatus = 'pending';
+      _autoSaveDraft();
       _successMessage = 'HOD Invitation generated and email dispatched to ${hod.email}.';
     } catch (e) {
       hod.invitationStatus = 'failed';
@@ -557,8 +530,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
   // --- 8. SAVE COMPLETE CAMPUS STRUCTURE ---
   Future<void> saveFinalCampusStructure() async {
-    if (_courses.isEmpty || _departments.isEmpty) {
-      _errorMessage = 'Hierarchy must contain at least one Course and one Department.';
+    if (_courses.isEmpty) {
+      _errorMessage = 'Hierarchy must contain at least one Academic Program.';
       notifyListeners();
       return;
     }
@@ -570,7 +543,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     try {
       final Map<String, String> courseIdMap = {};
 
-      // 1. Create courses in Cloud Firestore and map local IDs to new Firestore IDs
+      // 1. Create courses in Cloud Firestore
       for (var course in _courses) {
         final newCourseId = await _repository.createCourse(
           institutionId: institutionId,
@@ -582,14 +555,31 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         courseIdMap[course.id] = newCourseId;
       }
 
+      final Map<String, String> stageIdMap = {};
+
+      // 2. Create stages in Cloud Firestore
+      for (var stage in _stages) {
+        final mappedCourseId = courseIdMap[stage.courseId] ?? stage.courseId;
+        final newStageId = await _repository.createStage(
+          institutionId: institutionId,
+          courseId: mappedCourseId,
+          name: stage.name,
+          sequence: stage.sequence,
+          duration: stage.duration,
+        );
+        stageIdMap[stage.id] = newStageId;
+      }
+
       final Map<String, String> deptIdMap = {};
 
-      // 2. Create departments with mapped course IDs
+      // 3. Create departments with mapped course & stage IDs
       for (var dept in _departments) {
         final mappedCourseId = courseIdMap[dept.courseId] ?? dept.courseId;
+        final mappedStageId = stageIdMap[dept.stageId] ?? dept.stageId;
         final newDeptId = await _repository.createDepartment(
           institutionId: institutionId,
           courseId: mappedCourseId,
+          stageId: mappedStageId,
           name: dept.name,
           code: dept.code,
           description: dept.description,
@@ -597,22 +587,26 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         deptIdMap[dept.id] = newDeptId;
       }
 
-      // 3. Create sections with mapped course IDs and department IDs
+      // 4. Create sections with mapped course, stage, and department IDs
       for (var sec in _sections) {
         final mappedCourseId = courseIdMap[sec.courseId] ?? sec.courseId;
+        final mappedStageId = stageIdMap[sec.stageId] ?? sec.stageId;
         final mappedDeptId = deptIdMap[sec.departmentId] ?? sec.departmentId;
         await _repository.createSection(
           institutionId: institutionId,
           courseId: mappedCourseId,
+          stageId: mappedStageId,
           departmentId: mappedDeptId,
           name: sec.name,
           code: sec.code,
           academicYear: sec.academicYear,
+          stageStudyYear: sec.stageStudyYear,
+          programStudyYear: sec.programStudyYear,
           semester: sec.semester,
         );
       }
 
-      // 4. Invite HODs with mapped course IDs and department IDs
+      // 5. Invite HODs with mapped course and department IDs
       for (var entry in _hods.entries) {
         final localDeptId = entry.key;
         final hod = entry.value;
@@ -633,14 +627,14 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         }
       }
 
-      // 5. Mark setup complete on root college document
+      // 6. Mark setup complete on root college document
       await _firestore.collection('colleges').doc(institutionId).set({
         'setup_completed': true,
         'status': 'ACTIVE',
         'updated_at': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      // 6. Clear draft
+      // 7. Clear draft
       await _firestore.collection('colleges').doc(institutionId).collection('config').doc('hierarchy_draft').delete().catchError((_) {});
 
       _successMessage = 'Campus structure finalized and workspace launched successfully!';
