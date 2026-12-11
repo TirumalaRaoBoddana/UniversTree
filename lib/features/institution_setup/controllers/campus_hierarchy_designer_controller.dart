@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../../models/course_model.dart';
 import '../../../models/stage_model.dart';
@@ -77,6 +79,9 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   bool _isSavingDraft = false;
   bool get isSavingDraft => _isSavingDraft;
 
+  bool _isDraftLoaded = false; // Guard flag to prevent race condition overwriting draft during boot
+  bool get isDraftLoaded => _isDraftLoaded;
+
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
@@ -133,16 +138,32 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Check for saved draft first
-      final draftDoc = await _firestore
-          .collection('colleges')
-          .doc(institutionId)
-          .collection('config')
-          .doc('hierarchy_draft')
-          .get();
+      Map<String, dynamic>? data;
 
-      if (draftDoc.exists && draftDoc.data() != null) {
-        final data = draftDoc.data()!;
+      // 1. Try local SharedPreferences first for instant recovery
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final localDataStr = prefs.getString('hierarchy_draft_$institutionId');
+        if (localDataStr != null && localDataStr.isNotEmpty) {
+          data = jsonDecode(localDataStr) as Map<String, dynamic>?;
+        }
+      } catch (_) {}
+
+      // 2. Try Firestore draft document
+      try {
+        final draftDoc = await _firestore
+            .collection('colleges')
+            .doc(institutionId)
+            .collection('config')
+            .doc('hierarchy_draft')
+            .get();
+
+        if (draftDoc.exists && draftDoc.data() != null) {
+          data = draftDoc.data()!;
+        }
+      } catch (_) {}
+
+      if (data != null) {
         _currentStep = (data['current_step'] as num?)?.toInt() ?? 0;
 
         final rawCourses = List<Map<String, dynamic>>.from(data['courses'] as List? ?? []);
@@ -173,12 +194,15 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       _errorMessage = 'Failed to load structure: $e';
     } finally {
       _isLoading = false;
+      _isDraftLoaded = true; // Mark draft as loaded safely!
       notifyListeners();
     }
   }
 
   // --- 2. AUTOMATIC NON-BLOCKING BACKGROUND AUTOSAVE ---
   Future<void> _saveDraftToFirestore() async {
+    if (!_isDraftLoaded) return; // CRITICAL: Prevent saving until draft loading has completed!
+
     try {
       final draftData = {
         'current_step': _currentStep,
@@ -190,6 +214,21 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         'updated_at': FieldValue.serverTimestamp(),
       };
 
+      // Save to SharedPreferences locally
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final localDataStr = jsonEncode({
+          'current_step': _currentStep,
+          'courses': _courses.map((c) => c.toMap()..['id'] = c.id).toList(),
+          'stages': _stages.map((s) => s.toMap()..['id'] = s.id).toList(),
+          'departments': _departments.map((d) => d.toMap()..['id'] = d.id).toList(),
+          'sections': _sections.map((s) => s.toMap()..['id'] = s.id).toList(),
+          'hods': _hods.map((key, hod) => MapEntry(key, hod.toMap())),
+        });
+        await prefs.setString('hierarchy_draft_$institutionId', localDataStr);
+      } catch (_) {}
+
+      // Save to Cloud Firestore
       await _firestore
           .collection('colleges')
           .doc(institutionId)
@@ -626,6 +665,10 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
       // 7. Clear draft
       await _firestore.collection('colleges').doc(institutionId).collection('config').doc('hierarchy_draft').delete().catchError((_) {});
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('hierarchy_draft_$institutionId');
+      } catch (_) {}
 
       _successMessage = 'Campus structure finalized and workspace launched successfully!';
     } catch (e) {
