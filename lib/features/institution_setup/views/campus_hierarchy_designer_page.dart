@@ -48,7 +48,25 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
   Future<void> _initController() async {
     try {
       final user = await FirebaseAuthRepository().getCurrentUser();
-      final targetId = widget.institutionId.isNotEmpty ? widget.institutionId : (user?.collegeId ?? '');
+      String targetId = widget.institutionId.isNotEmpty ? widget.institutionId : (user?.collegeId ?? '');
+
+      if (targetId.isEmpty && user != null) {
+        // Resolve targetId from registration request if user.collegeId was not populated on profile yet
+        final regQuery = await FirebaseFirestore.instance
+            .collection('college_registration_requests')
+            .where('applicantUid', isEqualTo: user.uid)
+            .get();
+
+        if (regQuery.docs.isNotEmpty) {
+          final regData = regQuery.docs.first.data();
+          final domain = (regData['institution']?['officialDomain'] as String?)?.toLowerCase();
+          if (domain != null && domain.isNotEmpty) {
+            targetId = domain.replaceAll('.', '_');
+          } else {
+            targetId = regQuery.docs.first.id;
+          }
+        }
+      }
 
       if (targetId.isNotEmpty) {
         String resolvedName = 'Campus Institution';
