@@ -23,6 +23,25 @@ class StepStages extends StatelessWidget {
     return (parsed != null && parsed > 0) ? parsed : 1;
   }
 
+  bool _validateStages(BuildContext context, CampusHierarchyDesignerController controller) {
+    for (var course in controller.courses) {
+      if (course.type == 'Integrated') {
+        final courseStages = controller.stages.where((s) => s.courseId == course.id).toList();
+        if (courseStages.length < 2) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Integrated Program "${course.name}" requires at least 2 sequential stages (e.g. Pre-University and Engineering).'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   void _showAddStageDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId) {
     final nameCtrl = TextEditingController();
     int durationYears = 1;
@@ -255,7 +274,7 @@ class StepStages extends StatelessWidget {
           AppSpacing.verticalXs,
           Text(
             hasIntegratedCourse
-                ? 'Configure sequential stages for your Integrated Programs. You can reorder stages anytime using the move arrows.'
+                ? 'Configure sequential stages for your Integrated Programs (minimum 2 stages required). You can reorder stages anytime using the move arrows.'
                 : 'Independent courses automatically use a single default "Main Program" stage.',
             style: TextStyle(color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight, fontSize: 13.5),
           ),
@@ -267,6 +286,7 @@ class StepStages extends StatelessWidget {
             courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
 
             final isIntegrated = course.type == 'Integrated';
+            final hasFewerThanTwoStages = isIntegrated && courseStages.length < 2;
 
             return Container(
               margin: const EdgeInsets.only(bottom: 20),
@@ -274,7 +294,12 @@ class StepStages extends StatelessWidget {
               decoration: BoxDecoration(
                 color: isDark ? AppColors.surfaceDark : Colors.white,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                border: Border.all(
+                  color: hasFewerThanTwoStages
+                      ? AppColors.error
+                      : (isDark ? Colors.white10 : Colors.grey.shade200),
+                  width: hasFewerThanTwoStages ? 1.5 : 1,
+                ),
                 boxShadow: [
                   BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 10, offset: const Offset(0, 3)),
                 ],
@@ -404,64 +429,81 @@ class StepStages extends StatelessWidget {
                     ]
                   else ...[
                     // List of Stages for this Integrated Course
-                    if (courseStages.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(8.0),
-                        child: Text('No stages configured. Integrated programs require at least 2 stages.', style: TextStyle(fontSize: 12, color: AppColors.warning)),
-                      )
-                    else
-                      ...courseStages.asMap().entries.map((entry) {
-                        final index = entry.key;
-                        final stage = entry.value;
-                        final isFirst = index == 0;
-                        final isLast = index == courseStages.length - 1;
+                    if (hasFewerThanTwoStages)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 20),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Integrated programs require at least 2 stages (e.g. Pre-University & Engineering). Tap "+" above to add stages.',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.error),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
 
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 26,
-                                height: 26,
-                                decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
-                                child: Center(child: Text('${index + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                    ...courseStages.asMap().entries.map((entry) {
+                      final index = entry.key;
+                      final stage = entry.value;
+                      final isFirst = index == 0;
+                      final isLast = index == courseStages.length - 1;
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
+                              child: Center(child: Text('${index + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(stage.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                  Text('Duration: ${stage.duration.isEmpty ? 'N/A' : stage.duration}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(stage.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                    Text('Duration: ${stage.duration.isEmpty ? 'N/A' : stage.duration}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
-                                  ],
-                                ),
-                              ),
-                              // Reorder Up / Down Controls
-                              IconButton(
-                                icon: Icon(Icons.arrow_upward_rounded, size: 18, color: isFirst ? Colors.grey.shade300 : AppColors.primary),
-                                tooltip: 'Move Stage Up',
-                                onPressed: isFirst ? null : () => controller.reorderStage(course.id, stage.id, true),
-                              ),
-                              IconButton(
-                                icon: Icon(Icons.arrow_downward_rounded, size: 18, color: isLast ? Colors.grey.shade300 : AppColors.primary),
-                                tooltip: 'Move Stage Down',
-                                onPressed: isLast ? null : () => controller.reorderStage(course.id, stage.id, false),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.error),
-                                tooltip: 'Delete Stage',
-                                onPressed: () => controller.removeStage(stage.id),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
+                            ),
+                            // Reorder Up / Down Controls
+                            IconButton(
+                              icon: Icon(Icons.arrow_upward_rounded, size: 18, color: isFirst ? Colors.grey.shade300 : AppColors.primary),
+                              tooltip: 'Move Stage Up',
+                              onPressed: isFirst ? null : () => controller.reorderStage(course.id, stage.id, true),
+                            ),
+                            IconButton(
+                              icon: Icon(Icons.arrow_downward_rounded, size: 18, color: isLast ? Colors.grey.shade300 : AppColors.primary),
+                              tooltip: 'Move Stage Down',
+                              onPressed: isLast ? null : () => controller.reorderStage(course.id, stage.id, false),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.error),
+                              tooltip: 'Delete Stage',
+                              onPressed: () => controller.removeStage(stage.id),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
                   ],
                 ],
               ),
@@ -485,7 +527,13 @@ class StepStages extends StatelessWidget {
                 child: AppButton(
                   label: 'Continue to Departments',
                   height: 48,
-                  onPressed: courses.isNotEmpty ? onNext : null,
+                  onPressed: courses.isNotEmpty
+                      ? () {
+                          if (_validateStages(context, controller)) {
+                            onNext();
+                          }
+                        }
+                      : null,
                 ),
               ),
             ],
