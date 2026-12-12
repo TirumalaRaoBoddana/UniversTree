@@ -577,6 +577,9 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _saveDraftToFirestore();
   }
 
+  String? _loadingUnitId;
+  String? get loadingUnitId => _loadingUnitId;
+
   // --- 7. GENERATE HOD INVITATION LINK VIA BACKEND ---
   Future<void> generateHodInvitation(String unitId) async {
     final hod = _hods[unitId];
@@ -587,7 +590,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       return;
     }
 
-    _isLoading = true;
+    _loadingUnitId = unitId;
     _errorMessage = null;
     notifyListeners();
 
@@ -634,14 +637,14 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       hod.invitationStatus = 'failed';
       _errorMessage = 'Failed to generate invitation: $e';
     } finally {
-      _isLoading = false;
+      _loadingUnitId = null;
       notifyListeners();
     }
   }
 
   // --- 8. GENERATE BULK HOD INVITATION LINKS FOR A COURSE ---
   Future<void> generateBulkHodInvitations(String courseId) async {
-    _isLoading = true;
+    _loadingUnitId = courseId;
     _errorMessage = null;
     _successMessage = null;
     notifyListeners();
@@ -715,7 +718,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'Failed to run bulk generation: $e';
     } finally {
-      _isLoading = false;
+      _loadingUnitId = null;
       notifyListeners();
     }
   }

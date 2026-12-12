@@ -275,17 +275,19 @@ class _StepInvitationsState extends State<StepInvitations> {
                             const SizedBox(height: 12),
                             if (hasDetails) ...[
                               Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                width: double.infinity,
-                                child: AppButton(
-                                  label: isGenerated ? 'Resend Link' : 'Send Link',
-                                  icon: Icons.send_rounded,
-                                  height: 42,
-                                  isLoading: controller.loadingUnitId == stage.id,
-                                  onPressed: () => controller.generateHodInvitation(stage.id),
+                              if (!isGenerated) ...[
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: AppButton(
+                                    label: 'Send Link',
+                                    icon: Icons.send_rounded,
+                                    height: 42,
+                                    isLoading: controller.loadingUnitId == stage.id,
+                                    onPressed: () => controller.generateHodInvitation(stage.id),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ] else
                               const Text('Please complete Coordinator details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.error, fontStyle: FontStyle.italic)),
                           ],
@@ -360,17 +362,19 @@ class _StepInvitationsState extends State<StepInvitations> {
                                 const SizedBox(height: 12),
                                 if (hasDetails) ...[
                                   Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                                  const SizedBox(height: 12),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: AppButton(
-                                      label: isGenerated ? 'Resend Link' : 'Send Link',
-                                      icon: Icons.send_rounded,
-                                      height: 42,
-                                      isLoading: controller.loadingUnitId == dept.id,
-                                      onPressed: () => controller.generateHodInvitation(dept.id),
+                                  if (!isGenerated) ...[
+                                    const SizedBox(height: 12),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: AppButton(
+                                        label: 'Send Link',
+                                        icon: Icons.send_rounded,
+                                        height: 42,
+                                        isLoading: controller.loadingUnitId == dept.id,
+                                        onPressed: () => controller.generateHodInvitation(dept.id),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ] else
                                   const Text('Please complete HOD details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.error, fontStyle: FontStyle.italic)),
                               ],
