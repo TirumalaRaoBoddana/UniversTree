@@ -633,7 +633,86 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
   }
 
-  // --- 8. SAVE COMPLETE CAMPUS STRUCTURE ---
+  // --- 8. GENERATE BULK HOD INVITATION LINKS FOR A COURSE ---
+  Future<void> generateBulkHodInvitations(String courseId) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    int successCount = 0;
+    int failCount = 0;
+
+    try {
+      final courseStages = _stages.where((s) => s.courseId == courseId).toList();
+      
+      for (var stage in courseStages) {
+        final stageDepts = _departments.where((d) => d.stageId == stage.id).toList();
+
+        // Direct Stage Coordinators
+        if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
+          final hod = _hods[stage.id];
+          if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty && hod.invitationStatus != 'pending') {
+            try {
+              await _repository.inviteHod(
+                institutionId: institutionId,
+                courseId: courseId,
+                departmentId: stage.id,
+                fullName: hod.fullName,
+                email: hod.email,
+                designation: hod.designation,
+                employmentType: hod.employmentType,
+              );
+              hod.invitationStatus = 'pending';
+              successCount++;
+            } catch (e) {
+              hod.invitationStatus = 'failed';
+              failCount++;
+            }
+          }
+        } else {
+          // Department HODs
+          for (var dept in stageDepts) {
+            final hod = _hods[dept.id];
+            if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty && hod.invitationStatus != 'pending') {
+              try {
+                await _repository.inviteHod(
+                  institutionId: institutionId,
+                  courseId: courseId,
+                  departmentId: dept.id,
+                  fullName: hod.fullName,
+                  email: hod.email,
+                  designation: hod.designation,
+                  employmentType: hod.employmentType,
+                );
+                hod.invitationStatus = 'pending';
+                successCount++;
+              } catch (e) {
+                hod.invitationStatus = 'failed';
+                failCount++;
+              }
+            }
+          }
+        }
+      }
+
+      _saveDraftToFirestore();
+      if (successCount > 0) {
+        _successMessage = 'Successfully generated $successCount invitation(s).${failCount > 0 ? ' ($failCount failed)' : ''}';
+      } else if (failCount > 0) {
+        _errorMessage = 'Failed to generate invitations. Please try again.';
+      } else {
+        _successMessage = 'No new valid coordinators found to invite for this program.';
+      }
+    } catch (e) {
+      _errorMessage = 'Failed to run bulk generation: $e';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // --- 9. SAVE COMPLETE CAMPUS STRUCTURE ---
   Future<void> saveFinalCampusStructure() async {
     if (_courses.isEmpty) {
       _errorMessage = 'Hierarchy must contain at least one Academic Program.';

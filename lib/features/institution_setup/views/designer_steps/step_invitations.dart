@@ -198,6 +198,15 @@ class _StepInvitationsState extends State<StepInvitations> {
                         ],
                       ),
                     ),
+                    IconButton.filledTonal(
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+                      tooltip: 'Generate All Links for Program',
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                        foregroundColor: AppColors.primary,
+                      ),
+                      onPressed: () => controller.generateBulkHodInvitations(activeCourse.id),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
