@@ -28,6 +28,8 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   final HierarchyManagementRepository _repository = FirebaseHierarchyManagementRepository();
   final TextEditingController _invitationIdController = TextEditingController();
   final TextEditingController _tokenController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmPasswordController = TextEditingController();
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -48,15 +50,29 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   void dispose() {
     _invitationIdController.dispose();
     _tokenController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
   Future<void> _handleActivation() async {
     final invitationId = _invitationIdController.text.trim();
     final token = _tokenController.text.trim();
+    final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
 
     if (invitationId.isEmpty || token.isEmpty) {
-      setState(() => _errorMessage = 'Invitation ID and Activation Token are required.');
+      setState(() => _errorMessage = 'Invitation ID and Activation Token are missing from the link.');
+      return;
+    }
+
+    if (password.isEmpty || password.length < 6) {
+      setState(() => _errorMessage = 'Password must be at least 6 characters long.');
+      return;
+    }
+
+    if (password != confirmPassword) {
+      setState(() => _errorMessage = 'Passwords do not match.');
       return;
     }
 
@@ -71,13 +87,13 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
         await _repository.acceptFacultyInvitation(
           invitationId: invitationId,
           token: token,
-          password: '',
+          password: password,
         );
       } else {
         await _repository.acceptInstitutionInvitation(
           invitationId: invitationId,
           token: token,
-          password: '',
+          password: password,
         );
       }
 
@@ -201,6 +217,7 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
                 label: 'Invitation ID',
                 hint: 'e.g. inv_12345',
                 prefixIcon: const Icon(Icons.vpn_key_outlined),
+                enabled: false, // Usually passed via deep link
               ),
               AppSpacing.verticalMd,
               AppTextField(
@@ -208,10 +225,27 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
                 label: 'Activation Token',
                 hint: 'Secure single-use token',
                 prefixIcon: const Icon(Icons.security_outlined),
+                enabled: false, // Usually passed via deep link
+              ),
+              AppSpacing.verticalMd,
+              AppTextField(
+                controller: _passwordController,
+                label: 'Set New Password',
+                hint: 'Enter a strong password',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                obscureText: true,
+              ),
+              AppSpacing.verticalMd,
+              AppTextField(
+                controller: _confirmPasswordController,
+                label: 'Confirm Password',
+                hint: 'Re-enter your password',
+                prefixIcon: const Icon(Icons.lock_reset_rounded),
+                obscureText: true,
               ),
               AppSpacing.verticalXl,
               AppButton(
-                label: 'Activate Account',
+                label: 'Set Password & Activate Account',
                 isFullWidth: true,
                 isLoading: _isLoading,
                 onPressed: _handleActivation,
