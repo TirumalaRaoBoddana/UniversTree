@@ -595,15 +595,18 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       // Determine if this is a Department or a Stage Coordinator
       String courseId = '';
       String departmentId = '';
+      String stageId = '';
 
       final dept = _departments.where((d) => d.id == unitId).firstOrNull;
       if (dept != null) {
         courseId = dept.courseId;
+        stageId = dept.stageId;
         departmentId = dept.id;
       } else {
         final stage = _stages.where((s) => s.id == unitId).firstOrNull;
         if (stage != null) {
           courseId = stage.courseId;
+          stageId = stage.id;
           // For direct stage coordinators, departmentId is empty
           departmentId = '';
         } else {
@@ -611,14 +614,17 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         }
       }
 
+      // In the database architecture, departmentId is nullable/optional.
+      // If it's a stage coordinator, pass empty string to the backend function.
       await _repository.inviteHod(
         institutionId: institutionId,
         courseId: courseId,
-        departmentId: departmentId.isEmpty ? unitId : departmentId,
+        departmentId: departmentId,
         fullName: hod.fullName,
         email: hod.email,
         designation: hod.designation,
         employmentType: hod.employmentType,
+        stageId: stageId,
       );
 
       hod.invitationStatus = 'pending';
@@ -657,11 +663,12 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
               await _repository.inviteHod(
                 institutionId: institutionId,
                 courseId: courseId,
-                departmentId: stage.id,
+                departmentId: '', // Empty for stage coordinators
                 fullName: hod.fullName,
                 email: hod.email,
                 designation: hod.designation,
                 employmentType: hod.employmentType,
+                stageId: stage.id,
               );
               hod.invitationStatus = 'pending';
               successCount++;
@@ -684,6 +691,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
                   email: hod.email,
                   designation: hod.designation,
                   employmentType: hod.employmentType,
+                  stageId: dept.stageId,
                 );
                 hod.invitationStatus = 'pending';
                 successCount++;
