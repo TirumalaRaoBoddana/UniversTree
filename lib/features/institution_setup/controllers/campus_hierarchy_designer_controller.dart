@@ -658,7 +658,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         // Direct Stage Coordinators
         if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
           final hod = _hods[stage.id];
-          if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty && hod.invitationStatus != 'pending') {
+          if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
             try {
               await _repository.inviteHod(
                 institutionId: institutionId,
@@ -681,7 +681,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           // Department HODs
           for (var dept in stageDepts) {
             final hod = _hods[dept.id];
-            if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty && hod.invitationStatus != 'pending') {
+            if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
               try {
                 await _repository.inviteHod(
                   institutionId: institutionId,
