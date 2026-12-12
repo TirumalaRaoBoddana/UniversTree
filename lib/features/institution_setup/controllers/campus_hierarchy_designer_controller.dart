@@ -578,12 +578,11 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   }
 
   // --- 7. GENERATE HOD INVITATION LINK VIA BACKEND ---
-  Future<void> generateHodInvitation(String departmentId) async {
-    final hod = _hods[departmentId];
-    final dept = _departments.firstWhere((d) => d.id == departmentId, orElse: () => throw Exception('Department not found'));
+  Future<void> generateHodInvitation(String unitId) async {
+    final hod = _hods[unitId];
 
     if (hod == null || hod.fullName.isEmpty || hod.email.isEmpty) {
-      _errorMessage = 'Please enter HOD full name and official email first.';
+      _errorMessage = 'Please enter full name and official email first.';
       notifyListeners();
       return;
     }
@@ -593,10 +592,29 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Determine if this is a Department or a Stage Coordinator
+      String courseId = '';
+      String departmentId = '';
+
+      final dept = _departments.where((d) => d.id == unitId).firstOrNull;
+      if (dept != null) {
+        courseId = dept.courseId;
+        departmentId = dept.id;
+      } else {
+        final stage = _stages.where((s) => s.id == unitId).firstOrNull;
+        if (stage != null) {
+          courseId = stage.courseId;
+          // For direct stage coordinators, departmentId is empty
+          departmentId = '';
+        } else {
+          throw Exception('Academic unit or stage not found.');
+        }
+      }
+
       await _repository.inviteHod(
         institutionId: institutionId,
-        courseId: dept.courseId,
-        departmentId: departmentId,
+        courseId: courseId,
+        departmentId: departmentId.isEmpty ? unitId : departmentId,
         fullName: hod.fullName,
         email: hod.email,
         designation: hod.designation,
@@ -605,7 +623,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
       hod.invitationStatus = 'pending';
       _saveDraftToFirestore();
-      _successMessage = 'HOD Invitation generated and email dispatched to ${hod.email}.';
+      _successMessage = 'Invitation generated and email dispatched to ${hod.email}.';
     } catch (e) {
       hod.invitationStatus = 'failed';
       _errorMessage = 'Failed to generate invitation: $e';
