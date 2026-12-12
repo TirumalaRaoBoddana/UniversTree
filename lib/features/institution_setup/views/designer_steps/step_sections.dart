@@ -421,8 +421,8 @@ class _StepSectionsState extends State<StepSections> {
                         if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
                           return _buildExpandableBlock(
                             context: context,
-                            title: 'Stage: ${stage.name}',
-                            subtitle: 'Duration: ${stage.duration.isEmpty ? '1 Year' : stage.duration} ($yearsCount Study Years)',
+                            title: stage.name,
+                            subtitle: 'Duration: ${stage.duration.isEmpty ? '1 Year' : stage.duration} ($yearsCount Academic Years)',
                             icon: Icons.schema_rounded,
                             color: AppColors.warning,
                             initiallyExpanded: false, // Minimized initially
@@ -432,7 +432,7 @@ class _StepSectionsState extends State<StepSections> {
 
                               return _buildExpandableBlock(
                                 context: context,
-                                title: 'Study Year $studyYear',
+                                title: 'AY $studyYear',
                                 icon: Icons.auto_stories_rounded,
                                 color: AppColors.success,
                                 initiallyExpanded: false, // Minimized initially
@@ -491,8 +491,8 @@ class _StepSectionsState extends State<StepSections> {
                         // --- WITH DEPARTMENTS ---
                         return _buildExpandableBlock(
                           context: context,
-                          title: 'Stage: ${stage.name}',
-                          subtitle: 'Duration: ${stage.duration.isEmpty ? '1 Year' : stage.duration} ($yearsCount Study Years)',
+                          title: stage.name,
+                          subtitle: 'Duration: ${stage.duration.isEmpty ? '1 Year' : stage.duration} ($yearsCount Academic Years)',
                           icon: Icons.schema_rounded,
                           color: AppColors.warning,
                           initiallyExpanded: false, // Minimized initially
@@ -509,7 +509,7 @@ class _StepSectionsState extends State<StepSections> {
 
                                 return _buildExpandableBlock(
                                   context: context,
-                                  title: 'Study Year $studyYear',
+                                  title: 'AY $studyYear',
                                   icon: Icons.auto_stories_rounded,
                                   color: AppColors.success,
                                   initiallyExpanded: false, // Minimized initially
