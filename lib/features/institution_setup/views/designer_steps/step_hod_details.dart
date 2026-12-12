@@ -303,6 +303,16 @@ class _HodCardItemState extends State<_HodCardItem> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final collegeDomain = widget.controller.collegeDomain;
+    
+    // Domain validation check
+    final email = _emailController.text.trim().toLowerCase();
+    bool hasDomainError = false;
+    if (email.isNotEmpty && collegeDomain.isNotEmpty) {
+      if (!email.endsWith('@$collegeDomain')) {
+        hasDomainError = true;
+      }
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -342,10 +352,21 @@ class _HodCardItemState extends State<_HodCardItem> {
           AppTextField(
             controller: _emailController,
             label: 'Official Email Address',
-            hint: 'jane.doe@college.edu.in',
+            hint: collegeDomain.isNotEmpty ? 'jane.doe@$collegeDomain' : 'jane.doe@college.edu.in',
             keyboardType: TextInputType.emailAddress,
-            onChanged: (val) => widget.controller.updateHodDetails(widget.dept.id, email: val),
+            onChanged: (val) {
+              setState(() {});
+              widget.controller.updateHodDetails(widget.dept.id, email: val);
+            },
           ),
+          if (hasDomainError)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Text(
+                'Email must belong to official domain: @$collegeDomain',
+                style: const TextStyle(color: AppColors.error, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
           AppSpacing.verticalMd,
 
           LayoutBuilder(
@@ -471,24 +492,40 @@ class _StageHodCardItem extends StatefulWidget {
 class _StageHodCardItemState extends State<_StageHodCardItem> {
   late TextEditingController _nameController;
   late TextEditingController _emailController;
+  late TextEditingController _phoneController;
+  late TextEditingController _employeeIdController;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.hod.fullName);
     _emailController = TextEditingController(text: widget.hod.email);
+    _phoneController = TextEditingController(text: widget.hod.phoneNumber);
+    _employeeIdController = TextEditingController(text: widget.hod.employeeId);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
+    _employeeIdController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final collegeDomain = widget.controller.collegeDomain;
+    
+    // Domain validation check
+    final email = _emailController.text.trim().toLowerCase();
+    bool hasDomainError = false;
+    if (email.isNotEmpty && collegeDomain.isNotEmpty) {
+      if (!email.endsWith('@$collegeDomain')) {
+        hasDomainError = true;
+      }
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -528,9 +565,118 @@ class _StageHodCardItemState extends State<_StageHodCardItem> {
           AppTextField(
             controller: _emailController,
             label: 'Official Email Address',
-            hint: 'robert.smith@college.edu.in',
+            hint: collegeDomain.isNotEmpty ? 'robert.smith@$collegeDomain' : 'robert.smith@college.edu.in',
             keyboardType: TextInputType.emailAddress,
-            onChanged: (val) => widget.controller.updateHodDetails(widget.stage.id, email: val),
+            onChanged: (val) {
+              setState(() {});
+              widget.controller.updateHodDetails(widget.stage.id, email: val);
+            },
+          ),
+          if (hasDomainError)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Text(
+                'Email must belong to official domain: @$collegeDomain',
+                style: const TextStyle(color: AppColors.error, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          AppSpacing.verticalMd,
+
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 420;
+
+              final phoneField = AppTextField(
+                controller: _phoneController,
+                label: 'Phone Number (Optional)',
+                hint: '+91 98765 43210',
+                keyboardType: TextInputType.phone,
+                onChanged: (val) => widget.controller.updateHodDetails(widget.stage.id, phoneNumber: val),
+              );
+
+              final employeeIdField = AppTextField(
+                controller: _employeeIdController,
+                label: 'Employee ID (Optional)',
+                hint: 'SC101',
+                onChanged: (val) => widget.controller.updateHodDetails(widget.stage.id, employeeId: val),
+              );
+
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    phoneField,
+                    AppSpacing.verticalMd,
+                    employeeIdField,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: phoneField),
+                  AppSpacing.horizontalMd,
+                  Expanded(child: employeeIdField),
+                ],
+              );
+            },
+          ),
+
+          AppSpacing.verticalMd,
+
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 420;
+
+              final designationDropdown = DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: widget.hod.designation,
+                decoration: const InputDecoration(labelText: 'Designation'),
+                items: const [
+                  DropdownMenuItem(value: 'Professor', child: Text('Professor', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'Associate Professor', child: Text('Associate Professor', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'Assistant Professor', child: Text('Assistant Professor', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'Lecturer', child: Text('Lecturer', overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (val) {
+                  if (val != null) widget.controller.updateHodDetails(widget.stage.id, designation: val);
+                },
+              );
+
+              final employmentDropdown = DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: widget.hod.employmentType,
+                decoration: const InputDecoration(labelText: 'Employment Type'),
+                items: const [
+                  DropdownMenuItem(value: 'full_time', child: Text('Full-time', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'part_time', child: Text('Part-time', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'contract', child: Text('Contract', overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(value: 'visiting', child: Text('Visiting', overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (val) {
+                  if (val != null) widget.controller.updateHodDetails(widget.stage.id, employmentType: val);
+                },
+              );
+
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    designationDropdown,
+                    AppSpacing.verticalMd,
+                    employmentDropdown,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: designationDropdown),
+                  AppSpacing.horizontalMd,
+                  Expanded(child: employmentDropdown),
+                ],
+              );
+            },
           ),
         ],
       ),

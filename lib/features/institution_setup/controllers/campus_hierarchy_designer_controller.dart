@@ -90,6 +90,9 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   String? _successMessage;
   String? get successMessage => _successMessage;
 
+  String _collegeDomain = '';
+  String get collegeDomain => _collegeDomain;
+
   // Selected node for highlighting in forms/preview
   String? _selectedNodeId;
   String? get selectedNodeId => _selectedNodeId;
@@ -194,6 +197,17 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           }
         } catch (_) {}
       }
+      
+      // Fetch Domain
+      try {
+        final collegeDoc = await _firestore.collection('colleges').doc(institutionId).get();
+        if (collegeDoc.exists && collegeDoc.data() != null) {
+          final domain = collegeDoc.data()?['domain'] as String? ?? collegeDoc.data()?['officialDomain'] as String? ?? '';
+          if (domain.isNotEmpty) {
+            _collegeDomain = domain;
+          }
+        }
+      } catch (_) {}
 
       if (data != null) {
         _currentStep = (data['current_step'] as num?)?.toInt() ?? 0;
