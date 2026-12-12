@@ -196,21 +196,28 @@ class _StepSectionsState extends State<StepSections> {
               ),
               child: Icon(icon, color: color, size: 18),
             ),
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            title: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: color),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: color),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54)),
+                      ],
+                    ],
+                  ),
                 ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54)),
-                ],
                 if (trailingAction != null) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(width: 8),
                   trailingAction!,
-                ]
+                ],
               ],
             ),
             trailing: trailingAction != null ? const SizedBox.shrink() : null,
