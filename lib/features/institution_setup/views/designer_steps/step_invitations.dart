@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -57,12 +56,12 @@ class _StepInvitationsState extends State<StepInvitations> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Step 6: Shareable Invitations',
+            'Step 6: Send Shareable Invitations',
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           AppSpacing.verticalXs,
           Text(
-            'Generate secure, single-use invitation links for your Stage Coordinators and Department Heads. Links are cryptographically signed.',
+            'Send secure invitation links to all coordinators and department heads for each program.',
             style: TextStyle(color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight, fontSize: 13.5),
           ),
           AppSpacing.verticalLg,
@@ -198,17 +197,19 @@ class _StepInvitationsState extends State<StepInvitations> {
                         ],
                       ),
                     ),
-                    IconButton.filledTonal(
-                      icon: const Icon(Icons.auto_awesome_rounded, size: 20),
-                      tooltip: 'Generate All Links for Program',
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-                        foregroundColor: AppColors.primary,
-                      ),
-                      onPressed: () => controller.generateBulkHodInvitations(activeCourse.id),
-                    ),
                   ],
                 ),
+                const SizedBox(height: 16),
+
+                // Program Level Bulk Send Action Button
+                AppButton(
+                  label: 'Send Invitations for ${activeCourse.code}',
+                  icon: Icons.send_rounded,
+                  height: 44,
+                  isLoading: controller.isLoading,
+                  onPressed: () => controller.generateBulkHodInvitations(activeCourse.id),
+                ),
+
                 const SizedBox(height: 20),
                 const Divider(),
                 const SizedBox(height: 20),
@@ -253,14 +254,20 @@ class _StepInvitationsState extends State<StepInvitations> {
                                   ),
                                 ),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: isGenerated ? AppColors.success.withValues(alpha: 0.1) : AppColors.warning.withValues(alpha: 0.1),
+                                    color: isGenerated
+                                        ? AppColors.success.withValues(alpha: 0.12)
+                                        : (hasDetails ? AppColors.warning.withValues(alpha: 0.12) : AppColors.error.withValues(alpha: 0.12)),
                                     borderRadius: BorderRadius.circular(100),
                                   ),
                                   child: Text(
-                                    isGenerated ? 'SENT' : 'PENDING',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isGenerated ? AppColors.success : AppColors.warning),
+                                    isGenerated ? 'EMAIL SENT' : (hasDetails ? 'PENDING SEND' : 'DETAILS MISSING'),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: isGenerated ? AppColors.success : (hasDetails ? AppColors.warning : AppColors.error),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -268,38 +275,21 @@ class _StepInvitationsState extends State<StepInvitations> {
                             const SizedBox(height: 12),
                             if (hasDetails) ...[
                               Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: AppButton(
-                                      label: isGenerated ? 'Resend' : 'Generate Link',
-                                      icon: Icons.mark_email_read_rounded,
-                                      height: 38,
-                                      isLoading: controller.isLoading,
-                                      onPressed: () => controller.generateHodInvitation(stage.id),
-                                    ),
+                              if (!isGenerated) ...[
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: 140,
+                                  child: AppButton(
+                                    label: 'Send Link',
+                                    icon: Icons.send_rounded,
+                                    height: 34,
+                                    isLoading: controller.isLoading,
+                                    onPressed: () => controller.generateHodInvitation(stage.id),
                                   ),
-                                  if (isGenerated) ...[
-                                    const SizedBox(width: 8),
-                                    IconButton.filledTonal(
-                                      icon: const Icon(Icons.copy_rounded, size: 18),
-                                      tooltip: 'Copy Link',
-                                      style: IconButton.styleFrom(
-                                        backgroundColor: AppColors.success.withValues(alpha: 0.15),
-                                        foregroundColor: AppColors.success,
-                                      ),
-                                      onPressed: () {
-                                        final link = 'https://universtree-3d91e.web.app/auth/activate-faculty?dept=${stage.id}&email=${hod.email}';
-                                        Clipboard.setData(ClipboardData(text: link));
-                                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invitation link copied to clipboard!')));
-                                      },
-                                    ),
-                                  ],
-                                ],
-                              ),
+                                ),
+                              ],
                             ] else
-                              const Text('Please complete Coordinator details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.warning, fontStyle: FontStyle.italic)),
+                              const Text('Please complete Coordinator details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.error, fontStyle: FontStyle.italic)),
                           ],
                         ),
                       );
@@ -351,14 +341,20 @@ class _StepInvitationsState extends State<StepInvitations> {
                                       ),
                                     ),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
-                                        color: isGenerated ? AppColors.success.withValues(alpha: 0.1) : AppColors.warning.withValues(alpha: 0.1),
+                                        color: isGenerated
+                                            ? AppColors.success.withValues(alpha: 0.12)
+                                            : (hasDetails ? AppColors.warning.withValues(alpha: 0.12) : AppColors.error.withValues(alpha: 0.12)),
                                         borderRadius: BorderRadius.circular(100),
                                       ),
                                       child: Text(
-                                        isGenerated ? 'SENT' : 'PENDING',
-                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isGenerated ? AppColors.success : AppColors.warning),
+                                        isGenerated ? 'EMAIL SENT' : (hasDetails ? 'PENDING SEND' : 'DETAILS MISSING'),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: isGenerated ? AppColors.success : (hasDetails ? AppColors.warning : AppColors.error),
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -366,38 +362,21 @@ class _StepInvitationsState extends State<StepInvitations> {
                                 const SizedBox(height: 12),
                                 if (hasDetails) ...[
                                   Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                                  const SizedBox(height: 14),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: AppButton(
-                                          label: isGenerated ? 'Resend' : 'Generate Link',
-                                          icon: Icons.mark_email_read_rounded,
-                                          height: 38,
-                                          isLoading: controller.isLoading,
-                                          onPressed: () => controller.generateHodInvitation(dept.id),
-                                        ),
+                                  if (!isGenerated) ...[
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: 140,
+                                      child: AppButton(
+                                        label: 'Send Link',
+                                        icon: Icons.send_rounded,
+                                        height: 34,
+                                        isLoading: controller.isLoading,
+                                        onPressed: () => controller.generateHodInvitation(dept.id),
                                       ),
-                                      if (isGenerated) ...[
-                                        const SizedBox(width: 8),
-                                        IconButton.filledTonal(
-                                          icon: const Icon(Icons.copy_rounded, size: 18),
-                                          tooltip: 'Copy Link',
-                                          style: IconButton.styleFrom(
-                                            backgroundColor: AppColors.success.withValues(alpha: 0.15),
-                                            foregroundColor: AppColors.success,
-                                          ),
-                                          onPressed: () {
-                                            final link = 'https://universtree-3d91e.web.app/auth/activate-faculty?dept=${dept.id}&email=${hod.email}';
-                                            Clipboard.setData(ClipboardData(text: link));
-                                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invitation link copied to clipboard!')));
-                                          },
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ] else
-                                  const Text('Please complete HOD details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.warning, fontStyle: FontStyle.italic)),
+                                  const Text('Please complete HOD details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.error, fontStyle: FontStyle.italic)),
                               ],
                             ),
                           );
