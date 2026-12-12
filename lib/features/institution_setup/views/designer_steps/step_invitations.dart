@@ -276,13 +276,13 @@ class _StepInvitationsState extends State<StepInvitations> {
                             if (hasDetails) ...[
                               Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                               if (!isGenerated) ...[
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 12),
                                 SizedBox(
-                                  width: 140,
+                                  width: double.infinity,
                                   child: AppButton(
                                     label: 'Send Link',
                                     icon: Icons.send_rounded,
-                                    height: 34,
+                                    height: 42,
                                     isLoading: controller.isLoading,
                                     onPressed: () => controller.generateHodInvitation(stage.id),
                                   ),
@@ -363,13 +363,13 @@ class _StepInvitationsState extends State<StepInvitations> {
                                 if (hasDetails) ...[
                                   Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                                   if (!isGenerated) ...[
-                                    const SizedBox(height: 10),
+                                    const SizedBox(height: 12),
                                     SizedBox(
-                                      width: 140,
+                                      width: double.infinity,
                                       child: AppButton(
                                         label: 'Send Link',
                                         icon: Icons.send_rounded,
-                                        height: 34,
+                                        height: 42,
                                         isLoading: controller.isLoading,
                                         onPressed: () => controller.generateHodInvitation(dept.id),
                                       ),
