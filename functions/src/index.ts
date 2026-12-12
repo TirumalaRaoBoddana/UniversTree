@@ -198,19 +198,21 @@ async function doInviteHod(
     if (departmentId && departmentId.trim() !== '') {
         const deptRef = db.collection('colleges').doc(institutionId).collection('departments').doc(departmentId);
         const deptSnap = await deptRef.get();
-        if (!deptSnap.exists) {
-            throw new HttpsError('not-found', 'Department not found.');
+        if (deptSnap.exists) {
+            const deptData = deptSnap.data()!;
+            if (deptData.hod_faculty_id) {
+                throw new HttpsError('failed-precondition', 'An active HOD is already appointed for this department. Replace the HOD first.');
+            }
+            resolvedStageId = deptData.stage_id || resolvedStageId;
         }
-        const deptData = deptSnap.data()!;
-        if (deptData.hod_faculty_id) {
-            throw new HttpsError('failed-precondition', 'An active HOD is already appointed for this department. Replace the HOD first.');
-        }
-        resolvedStageId = deptData.stage_id || resolvedStageId;
     } else if (resolvedStageId && resolvedStageId.trim() !== '') {
         const stageRef = db.collection('colleges').doc(institutionId).collection('stages').doc(resolvedStageId);
         const stageSnap = await stageRef.get();
-        if (!stageSnap.exists) {
-            throw new HttpsError('not-found', 'Stage not found.');
+        if (stageSnap.exists) {
+            const stageData = stageSnap.data()!;
+            if (stageData.hod_faculty_id) {
+                throw new HttpsError('failed-precondition', 'An active Coordinator is already appointed for this stage.');
+            }
         }
     } else {
         throw new HttpsError('invalid-argument', 'Either Department ID or Stage ID is required.');
