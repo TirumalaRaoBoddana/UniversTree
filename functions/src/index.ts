@@ -28,7 +28,7 @@ function isValidEmailFormat(email: string): boolean {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-async function validateInstitutionalEmail(institutionId: string, cleanEmail: string) {
+async function assertCollegeDomainEmail(institutionId: string, cleanEmail: string) {
     if (!isValidEmailFormat(cleanEmail)) {
         throw new HttpsError('invalid-argument', `Invalid email address: ${cleanEmail}`);
     }
@@ -238,7 +238,7 @@ async function doInviteHod(
     stageId?: string
 ) {
     const cleanEmail = email.trim().toLowerCase();
-    await validateInstitutionalEmail(institutionId, cleanEmail);
+    await assertCollegeDomainEmail(institutionId, cleanEmail);
     let resolvedStageId = stageId || '';
 
     if (departmentId && departmentId.trim() !== '') {
