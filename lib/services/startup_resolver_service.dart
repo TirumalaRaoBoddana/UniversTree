@@ -102,14 +102,12 @@ class StartupResolverService {
 
       if (role == 'college_admin') {
         if (verificationStatus == 'verified') {
-          final collegeId = userData['college_id'] as String?;
+          final collegeId = (userData['college_id'] as String?)?.isNotEmpty == true ? userData['college_id'] as String : userData['tenant_id'] as String?;
           if (collegeId != null && collegeId.isNotEmpty) {
             try {
-              final collegeDoc =
-              await _firestore.collection('colleges').doc(collegeId).get();
+              final collegeDoc = await _firestore.collection('colleges').doc(collegeId).get();
               if (collegeDoc.exists && collegeDoc.data() != null) {
-                final setupCompleted =
-                    collegeDoc.data()?['setup_completed'] == true;
+                final setupCompleted = collegeDoc.data()?['setup_completed'] == true;
                 if (!setupCompleted) {
                   return StartupDestination.collegeAccountSetup;
                 }
@@ -194,17 +192,18 @@ class StartupResolverService {
       final status = RegistrationStatus.fromString(statusStr);
 
       if (status == RegistrationStatus.approved) {
-        // Verify if setup is complete
+        // Verify if campus hierarchy setup is already complete using the authoritative collegeId
         try {
-          final domain =
-          (regData['institution']?['officialDomain'] as String?)
-              ?.toLowerCase();
-          if (domain != null && domain.isNotEmpty) {
-            final collegeId = domain.replaceAll('.', '_');
-            final collegeDoc =
-            await _firestore.collection('colleges').doc(collegeId).get();
-            if (collegeDoc.exists &&
-                collegeDoc.data()?['setup_completed'] == true) {
+          String? collegeId = (regData['collegeId'] as String?)?.trim();
+          if (collegeId == null || collegeId.isEmpty) {
+            final domain = (regData['institution']?['officialDomain'] as String?)?.trim().toLowerCase();
+            if (domain != null && domain.isNotEmpty) {
+              collegeId = domain.replaceAll('.', '_');
+            }
+          }
+          if (collegeId != null && collegeId.isNotEmpty) {
+            final collegeDoc = await _firestore.collection('colleges').doc(collegeId).get();
+            if (collegeDoc.exists && collegeDoc.data()?['setup_completed'] == true) {
               return StartupDestination.collegeAdminDashboard;
             }
           }
@@ -221,7 +220,7 @@ class StartupResolverService {
       final verifMap = regData['verification'] as Map? ?? {};
       final phoneVerifMap = verifMap['phone'] as Map? ?? {};
       final isPhoneVerifiedInDoc = ((repMap['phoneVerified'] == true) ||
-          (phoneVerifMap['verified'] == true)) &&
+              (phoneVerifMap['verified'] == true)) &&
           hasValidPhoneDigits(repMap['phoneNumber'] ?? repMap['phone_number']);
 
       if (!hasFirebasePhone && !hasLocalVerifiedPhone && !isPhoneVerifiedInDoc) {

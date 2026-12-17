@@ -68,11 +68,6 @@ class DesignerAppBar extends StatelessWidget implements PreferredSizeWidget {
           tooltip: 'Save Draft',
           onPressed: () => controller.saveDraft(),
         ),
-        IconButton(
-          icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.textSecondaryLight),
-          tooltip: 'Exit Designer',
-          onPressed: () => context.go(AppRoutes.welcome),
-        ),
         const SizedBox(width: 8),
       ],
     );

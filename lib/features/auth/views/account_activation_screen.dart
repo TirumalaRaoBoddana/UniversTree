@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -32,8 +33,11 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
   final TextEditingController _confirmPasswordController = TextEditingController();
 
   bool _isLoading = false;
+  bool _isFetchingDetails = true;
   String? _errorMessage;
   String? _successMessage;
+  String? _userEmail;
+  String? _userName;
 
   @override
   void initState() {
@@ -43,6 +47,37 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
     }
     if (widget.token != null) {
       _tokenController.text = widget.token!;
+    }
+    _fetchInvitationDetails();
+  }
+
+  Future<void> _fetchInvitationDetails() async {
+    if (widget.invitationId == null || widget.invitationId!.isEmpty) {
+      setState(() => _isFetchingDetails = false);
+      return;
+    }
+
+    try {
+      final querySnapshot = await FirebaseFirestore.instance
+          .collectionGroup(widget.isFaculty ? 'faculty_invitations' : 'admin_invitations')
+          .where('id', isEqualTo: widget.invitationId)
+          .limit(1)
+          .get();
+
+      if (querySnapshot.docs.isNotEmpty) {
+        final data = querySnapshot.docs.first.data();
+        setState(() {
+          _userEmail = data['email'] as String?;
+          _userName = data['full_name'] as String? ?? data['name'] as String?;
+        });
+      }
+    } catch (e) {
+      // Silently fail, user can still proceed with activation
+      debugPrint('Failed to fetch invitation details: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isFetchingDetails = false);
+      }
     }
   }
 
@@ -211,23 +246,31 @@ class _AccountActivationScreenState extends State<AccountActivationScreen> {
                   ],
                 ),
               )
+            else if (_isFetchingDetails)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32.0),
+                  child: CircularProgressIndicator(),
+                ),
+              )
             else ...[
-              AppTextField(
-                controller: _invitationIdController,
-                label: 'Invitation ID',
-                hint: 'e.g. inv_12345',
-                prefixIcon: const Icon(Icons.vpn_key_outlined),
-                enabled: false, // Usually passed via deep link
-              ),
-              AppSpacing.verticalMd,
-              AppTextField(
-                controller: _tokenController,
-                label: 'Activation Token',
-                hint: 'Secure single-use token',
-                prefixIcon: const Icon(Icons.security_outlined),
-                enabled: false, // Usually passed via deep link
-              ),
-              AppSpacing.verticalMd,
+              if (_userName != null) ...[
+                Text(
+                  'Welcome, $_userName!',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary),
+                  textAlign: TextAlign.center,
+                ),
+                AppSpacing.verticalLg,
+              ],
+              if (_userEmail != null) ...[
+                AppTextField(
+                  controller: TextEditingController(text: _userEmail),
+                  label: 'College Email ID',
+                  prefixIcon: const Icon(Icons.email_outlined),
+                  enabled: false, 
+                ),
+                AppSpacing.verticalMd,
+              ],
               AppTextField(
                 controller: _passwordController,
                 label: 'Set New Password',

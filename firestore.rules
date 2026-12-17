@@ -183,9 +183,19 @@ service cloud.firestore {
       // Strictly restricted to Platform Admins or the verified College Admin for this tenant
       allow write: if isPlatformAdmin() || isCollegeAdmin(collegeId);
 
-      // --- Workspace Structure Subcollections ---
-      match /{allSubcollections=**} {
-        allow read: if isAuthenticated();
+      // Sensitive tenant subcollections: never readable by students or other tenants
+      match /faculty_invitations/{invitationId} {
+        allow read, write: if isPlatformAdmin() || isCollegeAdmin(collegeId);
+      }
+
+      match /config/{configId} {
+        allow read, write: if isPlatformAdmin() || isCollegeAdmin(collegeId);
+      }
+
+      // Non-sensitive academic catalog subcollections (courses, stages, departments, sections, etc.)
+      match /{collectionName}/{docId} {
+        allow read: if isAuthenticated() &&
+                    !(collectionName in ['faculty_invitations', 'config']);
         allow write: if isPlatformAdmin() || isCollegeAdmin(collegeId);
       }
     }

@@ -129,13 +129,13 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     int count = 0;
     for (final dept in _departments) {
       final hod = _hods[dept.id];
-      if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+      if (hod != null && hod.fullName.isNotEmpty && isValidLeaderEmail(hod.email)) {
         count++;
       }
     }
     for (final stage in directCoordinatorStages) {
       final hod = _hods[stage.id];
-      if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+      if (hod != null && hod.fullName.isNotEmpty && isValidLeaderEmail(hod.email)) {
         count++;
       }
     }
@@ -166,9 +166,98 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     super.dispose();
   }
 
+  String? validateStepTransition(int targetStep) {
+    if (targetStep <= _currentStep) return null;
+    if (targetStep >= 1 && _courses.isEmpty) {
+      return 'Add at least one Academic Program in Step 1 before continuing.';
+    }
+    if (targetStep >= 2) {
+      for (final course in _courses) {
+        final courseStages = _stages.where((s) => s.courseId == course.id).toList();
+        if (courseStages.isEmpty) {
+          return 'Program "${course.name}" needs at least one stage in Step 2.';
+        }
+        if (course.type == 'Integrated' && courseStages.length < 2) {
+          return 'Integrated Program "${course.name}" requires at least 2 sequential stages.';
+        }
+      }
+    }
+    return null;
+  }
+
+  bool isValidLeaderEmail(String email) {
+    final clean = email.trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+    if (!emailRegex.hasMatch(clean)) return false;
+    if (_collegeDomain.isNotEmpty && !clean.endsWith('@${_collegeDomain.toLowerCase()}')) {
+      return false;
+    }
+    return true;
+  }
+
+  String? validateAllEnteredLeaderEmails() {
+    final activeUnitIds = <String>{
+      ..._departments.map((d) => d.id),
+      ...directCoordinatorStages.map((s) => s.id),
+    };
+    for (final unitId in activeUnitIds) {
+      final hod = _hods[unitId];
+      if (hod != null && hod.email.isNotEmpty && !isValidLeaderEmail(hod.email)) {
+        return _collegeDomain.isNotEmpty
+            ? 'Email "${hod.email}" must be a valid @$_collegeDomain address.'
+            : 'Email "${hod.email}" is not a valid email address.';
+      }
+    }
+    return null;
+  }
+
+  bool hasCourseCode(String code, {String? excludeCourseId}) {
+    final clean = code.trim().toUpperCase();
+    return _courses.any((c) => c.id != excludeCourseId && c.code.toUpperCase() == clean);
+  }
+
+  bool hasDepartmentCode(String stageId, String code, {String? excludeDeptId}) {
+    final clean = code.trim().toUpperCase();
+    return _departments.any((d) => d.stageId == stageId && d.id != excludeDeptId && d.code.toUpperCase() == clean);
+  }
+
+  bool hasSectionDuplicate({
+    required String stageId,
+    required String departmentId,
+    required String academicYear,
+    required int stageStudyYear,
+    required String name,
+    required String code,
+  }) {
+    final cleanName = name.trim().toLowerCase();
+    final cleanCode = code.trim().toUpperCase();
+    return _sections.any((s) =>
+        s.stageId == stageId &&
+        s.departmentId == departmentId &&
+        s.academicYear == academicYear &&
+        s.stageStudyYear == stageStudyYear &&
+        (s.name.trim().toLowerCase() == cleanName || s.code.trim().toUpperCase() == cleanCode));
+  }
+
+  int computeProgramStudyYear(String courseId, String stageId, int stageStudyYear) {
+    final courseStages = _stages.where((s) => s.courseId == courseId).toList();
+    courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
+    int offset = 0;
+    for (final s in courseStages) {
+      if (s.id == stageId) break;
+      final digits = s.duration.replaceAll(RegExp(r'[^0-9]'), '');
+      final yrs = int.tryParse(digits);
+      offset += (yrs != null && yrs > 0) ? yrs : 1;
+    }
+    return offset + stageStudyYear;
+  }
+
   void setStep(int step) {
     if (step >= 0 && step <= 6) {
       _currentStep = step;
+      _errorMessage = null;
+      _successMessage = null;
       _safeNotify();
       _saveDraftToFirestore();
     }
@@ -570,6 +659,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     required String stageId,
     required String name,
     required String code,
+    String unitType = 'Department',
     String description = '',
   }) {
     if (name.trim().isEmpty) return;
@@ -581,6 +671,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       stageId: stageId,
       name: name.trim(),
       code: code.trim().toUpperCase(),
+      unitType: unitType,
       description: description.trim(),
     );
 
@@ -591,12 +682,13 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _saveDraftToFirestore();
   }
 
-  void updateDepartment(String departmentId, {String? name, String? code, String? description}) {
+  void updateDepartment(String departmentId, {String? name, String? code, String? unitType, String? description}) {
     final index = _departments.indexWhere((d) => d.id == departmentId);
     if (index != -1) {
       _departments[index] = _departments[index].copyWith(
         name: name,
         code: code?.toUpperCase(),
+        unitType: unitType,
         description: description,
       );
       _safeNotify();
@@ -614,7 +706,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   }
 
   // --- 5. SECTION ACTIONS ---
-  void addSection({
+  bool addSection({
     required String courseId,
     required String stageId,
     required String departmentId,
@@ -622,10 +714,23 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     required String code,
     required String academicYear,
     int stageStudyYear = 1,
-    int programStudyYear = 1,
+    int? programStudyYear,
     String semester = '1',
   }) {
-    if (name.trim().isEmpty) return;
+    if (name.trim().isEmpty) return false;
+    if (hasSectionDuplicate(
+      stageId: stageId,
+      departmentId: departmentId,
+      academicYear: academicYear,
+      stageStudyYear: stageStudyYear,
+      name: name,
+      code: code,
+    )) {
+      return false;
+    }
+
+    final resolvedProgramYear = programStudyYear ??
+        computeProgramStudyYear(courseId, stageId, stageStudyYear);
 
     final newSec = SectionModel(
       id: 'sec_${const Uuid().v4().substring(0, 8)}',
@@ -637,7 +742,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       code: code.trim().toUpperCase(),
       academicYear: academicYear,
       stageStudyYear: stageStudyYear,
-      programStudyYear: programStudyYear,
+      programStudyYear: resolvedProgramYear,
       semester: semester,
     );
 
@@ -645,6 +750,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _selectedNodeId = newSec.id;
     _safeNotify();
     _saveDraftToFirestore();
+    return true;
   }
 
   void removeSection(String sectionId) {
@@ -692,6 +798,13 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     if (hod == null || hod.fullName.isEmpty || hod.email.isEmpty) {
       _errorMessage = 'Please enter full name and official email first.';
+      _safeNotify();
+      return;
+    }
+    if (!isValidLeaderEmail(hod.email)) {
+      _errorMessage = _collegeDomain.isNotEmpty
+          ? 'Email must belong to the official domain @$_collegeDomain.'
+          : 'Please enter a valid email address.';
       _safeNotify();
       return;
     }
@@ -770,7 +883,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         // Direct Stage Coordinators
         if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
           final hod = _hods[stage.id];
-          if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+          if (hod != null && hod.fullName.isNotEmpty && isValidLeaderEmail(hod.email)) {
             if (hod.invitationStatus == 'pending' && (hod.invitationId?.isNotEmpty ?? false)) {
               skippedCount++;
               continue;
@@ -798,7 +911,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           // Department HODs
           for (final dept in stageDepts) {
             final hod = _hods[dept.id];
-            if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+            if (hod != null && hod.fullName.isNotEmpty && isValidLeaderEmail(hod.email)) {
               if (hod.invitationStatus == 'pending' && (hod.invitationId?.isNotEmpty ?? false)) {
                 skippedCount++;
                 continue;
@@ -860,6 +973,12 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       _safeNotify();
       return;
     }
+    final emailValidationError = validateAllEnteredLeaderEmails();
+    if (emailValidationError != null) {
+      _errorMessage = emailValidationError;
+      _safeNotify();
+      return;
+    }
 
     _isLoading = true;
     _errorMessage = null;
@@ -891,7 +1010,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
             'name': d.name,
             'code': d.code,
             'description': d.description,
-            'unitType': 'Department',
+            'unitType': d.unitType,
           }).toList();
 
       final sectionsPayload = _sections.map((sec) => <String, dynamic>{
@@ -912,7 +1031,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
       for (final dept in _departments) {
         final hod = _hods[dept.id];
-        if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+        if (hod != null && hod.fullName.isNotEmpty && isValidLeaderEmail(hod.email)) {
           hodsPayload.add({
             'localUnitId': dept.id,
             'isStageCoordinator': false,
@@ -930,7 +1049,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
       for (final stage in directCoordinatorStages) {
         final hod = _hods[stage.id];
-        if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+        if (hod != null && hod.fullName.isNotEmpty && isValidLeaderEmail(hod.email)) {
           hodsPayload.add({
             'localUnitId': stage.id,
             'isStageCoordinator': true,

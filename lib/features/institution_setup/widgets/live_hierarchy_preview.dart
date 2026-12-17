@@ -44,7 +44,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     final totalCourses = courses.length;
     final totalDepts = departments.length;
     final totalSections = sections.length;
-    final totalHods = hods.values.where((h) => h.fullName.isNotEmpty).length;
+    final totalHods = controller.configuredLeadersCount;
 
     return Container(
       decoration: BoxDecoration(
@@ -189,6 +189,18 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                                                 final isStageCollapsed = _collapsedNodes.contains(stage.id);
                                                 final isStageSelected = controller.selectedNodeId == stage.id;
                                                 final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
+                                                final stageSecs = sections.where((s) => s.stageId == stage.id).toList();
+
+                                                List<String> academicYears = stageSecs.map((s) => s.academicYear).toSet().toList()..sort();
+                                                if (academicYears.isEmpty) {
+                                                  academicYears = ['${DateTime.now().year}-${DateTime.now().year + 1}'];
+                                                }
+
+                                                int stageDuration = 1;
+                                                final match = RegExp(r'\d+').firstMatch(stage.duration);
+                                                if (match != null) {
+                                                  stageDuration = int.parse(match.group(0)!);
+                                                }
 
                                                 return Column(
                                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -209,48 +221,145 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                                                         padding: EdgeInsets.only(left: isIntegrated ? 14.0 : 0.0),
                                                         child: Column(
                                                           crossAxisAlignment: CrossAxisAlignment.start,
-                                                          children: stageDepts.map((dept) {
-                                                            final isDeptCollapsed = _collapsedNodes.contains(dept.id);
-                                                            final isDeptSelected = controller.selectedNodeId == dept.id;
-                                                            final deptSecs = sections.where((s) => s.departmentId == dept.id).toList();
-                                                            final hod = hods[dept.id];
+                                                          children: academicYears.map((ay) {
+                                                            final ayId = '${stage.id}_ay_$ay';
+                                                            final isAyCollapsed = _collapsedNodes.contains(ayId);
 
                                                             return Column(
                                                               crossAxisAlignment: CrossAxisAlignment.start,
                                                               children: [
-                                                                _buildDepartmentNode(
-                                                                  dept: dept,
-                                                                  isCollapsed: isDeptCollapsed,
-                                                                  isSelected: isDeptSelected,
-                                                                  secCount: deptSecs.length,
-                                                                  hodName: hod?.fullName,
-                                                                  onToggle: () => _toggleNode(dept.id),
-                                                                  onSelect: () => controller.selectNode(dept.id),
+                                                                _buildAcademicYearNode(
+                                                                  yearStr: ay,
                                                                   isDark: isDark,
+                                                                  isCollapsed: isAyCollapsed,
+                                                                  onToggle: () => _toggleNode(ayId),
                                                                 ),
-
-                                                                // Render Sections & HOD if not collapsed
-                                                                if (!isDeptCollapsed)
+                                                                
+                                                                if (!isAyCollapsed)
                                                                   Padding(
-                                                                    padding: const EdgeInsets.only(left: 16.0),
+                                                                    padding: const EdgeInsets.only(left: 14.0),
                                                                     child: Column(
                                                                       crossAxisAlignment: CrossAxisAlignment.start,
                                                                       children: [
-                                                                        ...deptSecs.map((sec) {
-                                                                          final isSecSelected = controller.selectedNodeId == sec.id;
-                                                                          return _buildSectionNode(
-                                                                            sec: sec,
-                                                                            isSelected: isSecSelected,
-                                                                            onSelect: () => controller.selectNode(sec.id),
-                                                                            isDark: isDark,
-                                                                          );
-                                                                        }),
+                                                                        if (stageDepts.isNotEmpty)
+                                                                          ...stageDepts.map((dept) {
+                                                                            final isDeptCollapsed = _collapsedNodes.contains(dept.id);
+                                                                            final isDeptSelected = controller.selectedNodeId == dept.id;
+                                                                            final hod = hods[dept.id];
 
-                                                                        if (hod != null && hod.fullName.isNotEmpty)
-                                                                          _buildHodNode(
-                                                                            hod: hod,
-                                                                            isDark: isDark,
-                                                                          ),
+                                                                            return Column(
+                                                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                                                              children: [
+                                                                                _buildDepartmentNode(
+                                                                                  dept: dept,
+                                                                                  isCollapsed: isDeptCollapsed,
+                                                                                  isSelected: isDeptSelected,
+                                                                                  secCount: stageSecs.where((s) => s.departmentId == dept.id && s.academicYear == ay).length,
+                                                                                  hodName: hod?.fullName,
+                                                                                  onToggle: () => _toggleNode(dept.id),
+                                                                                  onSelect: () => controller.selectNode(dept.id),
+                                                                                  isDark: isDark,
+                                                                                ),
+
+                                                                                if (!isDeptCollapsed)
+                                                                                  Padding(
+                                                                                    padding: const EdgeInsets.only(left: 14.0),
+                                                                                    child: Column(
+                                                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                                                      children: [
+                                                                                        if (hod != null && hod.fullName.isNotEmpty)
+                                                                                          _buildHodNode(hod: hod, isDark: isDark),
+
+                                                                                        ...List.generate(stageDuration, (index) {
+                                                                                          final year = index + 1;
+                                                                                          final yrId = '${dept.id}_ay_${ay}_yr_$year';
+                                                                                          final isYrCollapsed = _collapsedNodes.contains(yrId);
+                                                                                          final yearSecs = stageSecs.where((s) => s.departmentId == dept.id && s.academicYear == ay && s.stageStudyYear == year).toList();
+                                                                                          
+                                                                                          return Column(
+                                                                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                                                                            children: [
+                                                                                              _buildYearBlockNode(
+                                                                                                year: year,
+                                                                                                isDark: isDark,
+                                                                                                isCollapsed: isYrCollapsed,
+                                                                                                onToggle: () => _toggleNode(yrId),
+                                                                                              ),
+                                                                                              if (!isYrCollapsed)
+                                                                                                Padding(
+                                                                                                  padding: const EdgeInsets.only(left: 14.0, bottom: 4.0),
+                                                                                                  child: yearSecs.isEmpty 
+                                                                                                    ? Padding(
+                                                                                                        padding: const EdgeInsets.symmetric(vertical: 2.0),
+                                                                                                        child: Text('No sections added', style: TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: isDark ? Colors.white60 : Colors.grey.shade500)),
+                                                                                                      )
+                                                                                                    : Wrap(
+                                                                                                        spacing: 6,
+                                                                                                        runSpacing: 4,
+                                                                                                        children: yearSecs.map((sec) {
+                                                                                                          final isSecSelected = controller.selectedNodeId == sec.id;
+                                                                                                          return _buildSectionNode(
+                                                                                                            sec: sec,
+                                                                                                            isSelected: isSecSelected,
+                                                                                                            onSelect: () => controller.selectNode(sec.id),
+                                                                                                            isDark: isDark,
+                                                                                                          );
+                                                                                                        }),
+                                                                                                      ),
+                                                                                                ),
+                                                                                            ],
+                                                                                          );
+                                                                                        }),
+                                                                                      ],
+                                                                                    ),
+                                                                                  ),
+                                                                              ],
+                                                                            );
+                                                                          })
+                                                                        else ...[
+                                                                          if (hods[stage.id] != null && hods[stage.id]!.fullName.isNotEmpty)
+                                                                            _buildHodNode(hod: hods[stage.id], isDark: isDark, roleLabel: 'Coordinator'),
+                                                                          ...List.generate(stageDuration, (index) {
+                                                                            final year = index + 1;
+                                                                            final yrId = '${stage.id}_ay_${ay}_yr_$year';
+                                                                            final isYrCollapsed = _collapsedNodes.contains(yrId);
+                                                                            final yearSecs = stageSecs.where((s) => s.departmentId.isEmpty && s.academicYear == ay && s.stageStudyYear == year).toList();
+                                                                            
+                                                                            return Column(
+                                                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                                                              children: [
+                                                                                _buildYearBlockNode(
+                                                                                  year: year,
+                                                                                  isDark: isDark,
+                                                                                  isCollapsed: isYrCollapsed,
+                                                                                  onToggle: () => _toggleNode(yrId),
+                                                                                ),
+                                                                                if (!isYrCollapsed)
+                                                                                  Padding(
+                                                                                    padding: const EdgeInsets.only(left: 14.0, bottom: 4.0),
+                                                                                    child: yearSecs.isEmpty 
+                                                                                      ? Padding(
+                                                                                          padding: const EdgeInsets.symmetric(vertical: 2.0),
+                                                                                          child: Text('No sections added', style: TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: isDark ? Colors.white60 : Colors.grey.shade500)),
+                                                                                        )
+                                                                                      : Wrap(
+                                                                                          spacing: 6,
+                                                                                          runSpacing: 4,
+                                                                                          children: yearSecs.map((sec) {
+                                                                                            final isSecSelected = controller.selectedNodeId == sec.id;
+                                                                                            return _buildSectionNode(
+                                                                                              sec: sec,
+                                                                                              isSelected: isSecSelected,
+                                                                                              onSelect: () => controller.selectNode(sec.id),
+                                                                                              isDark: isDark,
+                                                                                            );
+                                                                                          }),
+                                                                                        ),
+                                                                                  ),
+                                                                              ],
+                                                                            );
+                                                                          }),
+                                                                        ],
                                                                       ],
                                                                     ),
                                                                   ),
@@ -538,15 +647,14 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (secCount > 0 || (hodName != null && hodName.isNotEmpty))
-                GestureDetector(
-                  onTap: onToggle,
-                  child: Icon(
-                    isCollapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded,
-                    size: 16,
-                    color: AppColors.secondary,
-                  ),
+              GestureDetector(
+                onTap: onToggle,
+                child: Icon(
+                  isCollapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded,
+                  size: 16,
+                  color: AppColors.secondary,
                 ),
+              ),
             ],
           ),
         ),
@@ -591,9 +699,75 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
     );
   }
 
+  Widget _buildYearBlockNode({
+    required int year,
+    required bool isDark,
+    required VoidCallback onToggle,
+    required bool isCollapsed,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4.0, bottom: 2.0),
+      child: InkWell(
+        onTap: onToggle,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.calendar_view_week_rounded, color: isDark ? Colors.white60 : Colors.grey.shade600, size: 14),
+              const SizedBox(width: 8),
+              Text('Year $year', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: isDark ? Colors.white70 : Colors.grey.shade800)),
+              const SizedBox(width: 8),
+              Icon(isCollapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 14, color: isDark ? Colors.white60 : Colors.grey.shade600),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAcademicYearNode({
+    required String yearStr,
+    required bool isDark,
+    required VoidCallback onToggle,
+    required bool isCollapsed,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6.0, bottom: 6.0),
+      child: InkWell(
+        onTap: onToggle,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.primary.withValues(alpha: 0.1) : AppColors.primary.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.event_note_rounded, color: AppColors.primary, size: 16),
+              const SizedBox(width: 8),
+              Text('Academic Year: $yearStr', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
+              const SizedBox(width: 8),
+              Icon(isCollapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 16, color: AppColors.primary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHodNode({
     required dynamic hod,
     required bool isDark,
+    String roleLabel = 'HOD',
   }) {
     return Padding(
       padding: const EdgeInsets.only(top: 2.0, bottom: 2.0),
@@ -610,7 +784,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                'HOD: ${hod.fullName} (${hod.email})',
+                '$roleLabel: ${hod.fullName} (${hod.email})',
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.warning),
                 overflow: TextOverflow.ellipsis,
               ),

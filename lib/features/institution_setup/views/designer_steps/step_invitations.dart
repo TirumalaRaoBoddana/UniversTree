@@ -227,7 +227,9 @@ class _StepInvitationsState extends State<StepInvitations> {
                     if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
                       final hod = hods[stage.id];
                       final hasDetails = hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty;
+                      final hasValidEmail = hasDetails && controller.isValidLeaderEmail(hod.email);
                       final isGenerated = hod?.invitationStatus == 'pending';
+                      final isFailed = hod?.invitationStatus == 'failed';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 16),
@@ -258,15 +260,15 @@ class _StepInvitationsState extends State<StepInvitations> {
                                   decoration: BoxDecoration(
                                     color: isGenerated
                                         ? AppColors.success.withValues(alpha: 0.12)
-                                        : (hasDetails ? AppColors.warning.withValues(alpha: 0.12) : AppColors.error.withValues(alpha: 0.12)),
+                                        : (isFailed || !hasValidEmail ? AppColors.error.withValues(alpha: 0.12) : AppColors.warning.withValues(alpha: 0.12)),
                                     borderRadius: BorderRadius.circular(100),
                                   ),
                                   child: Text(
-                                    isGenerated ? 'EMAIL SENT' : (hasDetails ? 'PENDING SEND' : 'DETAILS MISSING'),
+                                    isGenerated ? 'EMAIL SENT' : (isFailed ? 'FAILED' : (hasValidEmail ? 'PENDING SEND' : (hasDetails ? 'INVALID EMAIL' : 'DETAILS MISSING'))),
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
-                                      color: isGenerated ? AppColors.success : (hasDetails ? AppColors.warning : AppColors.error),
+                                      color: isGenerated ? AppColors.success : (isFailed || !hasValidEmail ? AppColors.error : AppColors.warning),
                                     ),
                                   ),
                                 ),
@@ -275,19 +277,18 @@ class _StepInvitationsState extends State<StepInvitations> {
                             const SizedBox(height: 12),
                             if (hasDetails) ...[
                               Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              if (!isGenerated) ...[
-                                const SizedBox(height: 12),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: AppButton(
-                                    label: 'Send Link',
-                                    icon: Icons.send_rounded,
-                                    height: 42,
-                                    isLoading: controller.loadingUnitId == stage.id,
-                                    onPressed: () => controller.generateHodInvitation(stage.id),
-                                  ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                width: double.infinity,
+                                child: AppButton(
+                                  label: isGenerated ? 'Resend Invitation Link' : (isFailed ? 'Retry Send Link' : 'Send Link'),
+                                  icon: isGenerated ? Icons.refresh_rounded : Icons.send_rounded,
+                                  variant: isGenerated ? AppButtonVariant.outline : AppButtonVariant.primary,
+                                  height: 42,
+                                  isLoading: controller.loadingUnitId == stage.id,
+                                  onPressed: hasValidEmail ? () => controller.generateHodInvitation(stage.id) : null,
                                 ),
-                              ],
+                              ),
                             ] else
                               const Text('Please complete Coordinator details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.error, fontStyle: FontStyle.italic)),
                           ],
@@ -314,7 +315,9 @@ class _StepInvitationsState extends State<StepInvitations> {
                         ...stageDepts.map((dept) {
                           final hod = hods[dept.id];
                           final hasDetails = hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty;
+                          final hasValidEmail = hasDetails && controller.isValidLeaderEmail(hod.email);
                           final isGenerated = hod?.invitationStatus == 'pending';
+                          final isFailed = hod?.invitationStatus == 'failed';
 
                           return Container(
                             margin: const EdgeInsets.only(bottom: 16),
@@ -345,15 +348,15 @@ class _StepInvitationsState extends State<StepInvitations> {
                                       decoration: BoxDecoration(
                                         color: isGenerated
                                             ? AppColors.success.withValues(alpha: 0.12)
-                                            : (hasDetails ? AppColors.warning.withValues(alpha: 0.12) : AppColors.error.withValues(alpha: 0.12)),
+                                            : (isFailed || !hasValidEmail ? AppColors.error.withValues(alpha: 0.12) : AppColors.warning.withValues(alpha: 0.12)),
                                         borderRadius: BorderRadius.circular(100),
                                       ),
                                       child: Text(
-                                        isGenerated ? 'EMAIL SENT' : (hasDetails ? 'PENDING SEND' : 'DETAILS MISSING'),
+                                        isGenerated ? 'EMAIL SENT' : (isFailed ? 'FAILED' : (hasValidEmail ? 'PENDING SEND' : (hasDetails ? 'INVALID EMAIL' : 'DETAILS MISSING'))),
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.bold,
-                                          color: isGenerated ? AppColors.success : (hasDetails ? AppColors.warning : AppColors.error),
+                                          color: isGenerated ? AppColors.success : (isFailed || !hasValidEmail ? AppColors.error : AppColors.warning),
                                         ),
                                       ),
                                     ),
@@ -362,28 +365,27 @@ class _StepInvitationsState extends State<StepInvitations> {
                                 const SizedBox(height: 12),
                                 if (hasDetails) ...[
                                   Text('Recipient: ${hod.fullName} (${hod.email})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                                  if (!isGenerated) ...[
-                                    const SizedBox(height: 12),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: AppButton(
-                                        label: 'Send Link',
-                                        icon: Icons.send_rounded,
-                                        height: 42,
-                                        isLoading: controller.loadingUnitId == dept.id,
-                                        onPressed: () => controller.generateHodInvitation(dept.id),
-                                      ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: AppButton(
+                                      label: isGenerated ? 'Resend Invitation Link' : (isFailed ? 'Retry Send Link' : 'Send Link'),
+                                      icon: isGenerated ? Icons.refresh_rounded : Icons.send_rounded,
+                                      variant: isGenerated ? AppButtonVariant.outline : AppButtonVariant.primary,
+                                      height: 42,
+                                      isLoading: controller.loadingUnitId == dept.id,
+                                      onPressed: hasValidEmail ? () => controller.generateHodInvitation(dept.id) : null,
                                     ),
-                                  ],
+                                  ),
                                 ] else
                                   const Text('Please complete HOD details in Step 5 first.', style: TextStyle(fontSize: 12, color: AppColors.error, fontStyle: FontStyle.italic)),
                               ],
                             ),
                           );
-                        }).toList(),
+                        }),
                       ],
                     );
-                  }).toList(),
+                  }),
               ],
             ),
           ),

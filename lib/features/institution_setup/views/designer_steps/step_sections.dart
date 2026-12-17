@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -70,7 +69,7 @@ class _StepSectionsState extends State<StepSections> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          value: startYear,
+                          initialValue: startYear,
                           decoration: InputDecoration(
                             labelText: 'Start Year',
                             isDense: true,
@@ -410,9 +409,10 @@ class _StepSectionsState extends State<StepSections> {
                     return _buildExpandableBlock(
                       context: context,
                       title: 'Academic Year: $academicYear',
+                      subtitle: '${sections.where((s) => s.courseId == activeCourse.id && s.academicYear == academicYear).length} section(s) configured',
                       icon: Icons.calendar_today_rounded,
                       color: AppColors.primary,
-                      initiallyExpanded: false, // Minimized initially
+                      initiallyExpanded: academicYear == allAcademicYears.first,
                       children: courseStages.map((stage) {
                         final stageDepts = departments.where((d) => d.stageId == stage.id).toList();
                         final yearsCount = _getYearsCount(stage.duration);
@@ -432,7 +432,7 @@ class _StepSectionsState extends State<StepSections> {
 
                               return _buildExpandableBlock(
                                 context: context,
-                                title: 'AY $studyYear',
+                                title: 'AY $studyYear (${yearSections.length})',
                                 icon: Icons.auto_stories_rounded,
                                 color: AppColors.success,
                                 initiallyExpanded: false, // Minimized initially
@@ -509,7 +509,7 @@ class _StepSectionsState extends State<StepSections> {
 
                                 return _buildExpandableBlock(
                                   context: context,
-                                  title: 'AY $studyYear',
+                                  title: 'AY $studyYear (${deptYearSections.length})',
                                   icon: Icons.auto_stories_rounded,
                                   color: AppColors.success,
                                   initiallyExpanded: false, // Minimized initially
@@ -768,7 +768,7 @@ class _AddSectionDialogState extends State<_AddSectionDialog> {
                           children: [
                             Expanded(
                               child: DropdownButtonFormField<String>(
-                                value: _namingStyle,
+                                initialValue: _namingStyle,
                                 decoration: InputDecoration(
                                   labelText: 'Section Naming Style',
                                   isDense: true,

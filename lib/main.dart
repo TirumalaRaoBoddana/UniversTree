@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -35,9 +34,14 @@ void main() async {
   analytics.logAppOpen();
 
   // ===========================================================================
-  // FIREBASE APP CHECK (Bypassed in Debug Mode to prevent physical device blocks)
+  // FIREBASE APP CHECK
   // ===========================================================================
-  if (!kDebugMode) {
+  if (kDebugMode) {
+    await FirebaseAppCheck.instance.activate(
+      androidProvider: AndroidProvider.debug,
+      appleProvider: AppleProvider.debug,
+    );
+  } else {
     await FirebaseAppCheck.instance.activate(
       androidProvider: AndroidProvider.playIntegrity,
       appleProvider: AppleProvider.deviceCheck,

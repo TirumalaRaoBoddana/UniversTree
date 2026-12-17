@@ -6,7 +6,11 @@ import '../controllers/campus_hierarchy_designer_controller.dart';
 class HierarchyProgressHeader extends StatelessWidget {
   const HierarchyProgressHeader({super.key});
 
-  void _showStepMenu(BuildContext context, CampusHierarchyDesignerController controller, List<Map<String, dynamic>> steps) {
+  void _showStepMenu(
+    BuildContext context,
+    CampusHierarchyDesignerController controller,
+    List<Map<String, dynamic>> steps,
+  ) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -36,11 +40,23 @@ class HierarchyProgressHeader extends StatelessWidget {
                       final step = steps[index];
                       final isActive = index == controller.currentStep;
                       final isCompleted = index < controller.currentStep;
+                      final blockReason = controller.validateStepTransition(index);
+                      final isLocked = blockReason != null;
 
                       return ListTile(
                         onTap: () {
-                          controller.setStep(index);
                           Navigator.pop(ctx);
+                          if (isLocked) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(blockReason),
+                                backgroundColor: AppColors.error,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                            return;
+                          }
+                          controller.setStep(index);
                         },
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         tileColor: isActive ? AppColors.primary.withValues(alpha: 0.1) : null,
@@ -50,20 +66,28 @@ class HierarchyProgressHeader extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: isActive
                                 ? AppColors.primary
-                                : (isCompleted ? AppColors.success.withValues(alpha: 0.15) : Colors.grey.shade100),
+                                : (isCompleted
+                                    ? AppColors.success.withValues(alpha: 0.15)
+                                    : Colors.grey.shade100),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            isCompleted ? Icons.check_rounded : (step['icon'] as IconData),
+                            isLocked
+                                ? Icons.lock_outline_rounded
+                                : (isCompleted ? Icons.check_rounded : (step['icon'] as IconData)),
                             size: 18,
-                            color: isActive ? Colors.white : (isCompleted ? AppColors.success : Colors.grey.shade600),
+                            color: isActive
+                                ? Colors.white
+                                : (isCompleted ? AppColors.success : Colors.grey.shade600),
                           ),
                         ),
                         title: Text(
                           step['label'] as String,
                           style: TextStyle(
                             fontWeight: isActive || isCompleted ? FontWeight.bold : FontWeight.normal,
-                            color: isActive ? AppColors.primary : null,
+                            color: isActive
+                                ? AppColors.primary
+                                : (isLocked ? AppColors.textSecondaryLight : null),
                           ),
                         ),
                         subtitle: Text(step['desc'] as String, style: const TextStyle(fontSize: 12)),
@@ -97,9 +121,9 @@ class HierarchyProgressHeader extends StatelessWidget {
       {'label': '2. Stages', 'desc': 'Integrated & sequential phases', 'icon': Icons.schema_rounded},
       {'label': '3. Departments', 'desc': 'Academic units & branches', 'icon': Icons.domain_rounded},
       {'label': '4. Sections', 'desc': 'Class groups & enrollments', 'icon': Icons.class_rounded},
-      {'label': '5. HOD Details', 'desc': 'Department leadership profiles', 'icon': Icons.supervisor_account_rounded},
-      {'label': '6. Invitations', 'desc': 'Shareable single-use links', 'icon': Icons.mark_email_read_rounded},
-      {'label': '7. Final Review', 'desc': 'Structure summary & finalize', 'icon': Icons.rocket_launch_rounded},
+      {'label': '5. HOD Details', 'desc': 'Department & stage leadership', 'icon': Icons.supervisor_account_rounded},
+      {'label': '6. Invitations', 'desc': 'Secure leadership invitations', 'icon': Icons.mark_email_read_rounded},
+      {'label': '7. Final Review', 'desc': 'Structure summary & launch', 'icon': Icons.rocket_launch_rounded},
     ];
 
     final stepNames = ['Courses', 'Stages', 'Departments', 'Sections', 'HOD Details', 'Invitations', 'Review'];
@@ -110,7 +134,7 @@ class HierarchyProgressHeader extends StatelessWidget {
       Icons.class_rounded,
       Icons.supervisor_account_rounded,
       Icons.mark_email_read_rounded,
-      Icons.rocket_launch_rounded
+      Icons.rocket_launch_rounded,
     ];
 
     return Container(
@@ -122,7 +146,6 @@ class HierarchyProgressHeader extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Interactive Step Selector Pill
               InkWell(
                 onTap: () => _showStepMenu(context, controller, steps),
                 borderRadius: BorderRadius.circular(100),
@@ -148,17 +171,17 @@ class HierarchyProgressHeader extends StatelessWidget {
                   ),
                 ),
               ),
-
-              // Percentage Completion Pill
               Text(
                 '${((currentStep + 1) / 7 * 100).round()}% Completed',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-
-          // Modern 7-Segment Progress Tracker Bar
           Row(
             children: List.generate(7, (index) {
               final isActive = index == currentStep;

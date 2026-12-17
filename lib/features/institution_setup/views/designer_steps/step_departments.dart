@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../models/department_model.dart';
 import '../../../../widgets/app_button.dart';
 import '../../../../widgets/app_text_field.dart';
 import '../../controllers/campus_hierarchy_designer_controller.dart';
@@ -16,190 +17,20 @@ class StepDepartments extends StatelessWidget {
     required this.onBack,
   });
 
-  String _deriveCode(String name) {
-    final clean = name.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-    if (clean.isEmpty) return 'DEP';
-    if (clean.length <= 3) return clean.toUpperCase();
-    return clean.substring(0, 3).toUpperCase();
-  }
-
-  void _showAddDepartmentDialog(BuildContext context, CampusHierarchyDesignerController controller, String courseId, String stageId) {
-    final nameCtrl = TextEditingController();
-    final codeCtrl = TextEditingController();
-    String unitTypeSelection = 'Department';
-
-    final suggestions = [
-      'Computer Science', 'Artificial Intelligence', 'Data Science', 'Electronics & Communication',
-      'Electrical Engineering', 'Mechanical Engineering', 'Civil Engineering', 'Mathematics', 'Physics',
-      'Chemistry', 'English', 'MPC Stream', 'BiPC Stream'
-    ];
-
+  void _showDepartmentDialog(
+    BuildContext context,
+    CampusHierarchyDesignerController controller,
+    String courseId,
+    String stageId, {
+    DepartmentModel? existingDept,
+  }) {
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) {
-          final isDark = Theme.of(context).brightness == Brightness.dark;
-
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Header Row
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppColors.secondary.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(Icons.domain_rounded, color: AppColors.secondary, size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Create Department',
-                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  'Add an academic unit, branch, or stream',
-                                  style: TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 20),
-                            onPressed: () => Navigator.pop(ctx),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      const Divider(height: 1),
-                      const SizedBox(height: 20),
-
-                      // Quick Suggestion Chips
-                      const Text('Quick Suggestions:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: suggestions.map((s) {
-                          final isSelected = nameCtrl.text == s;
-                          return InkWell(
-                            onTap: () {
-                              setState(() {
-                                nameCtrl.text = s;
-                                codeCtrl.text = _deriveCode(s);
-                              });
-                            },
-                            borderRadius: BorderRadius.circular(100),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: isSelected ? AppColors.secondary : AppColors.secondary.withValues(alpha: 0.08),
-                                borderRadius: BorderRadius.circular(100),
-                                border: Border.all(
-                                  color: isSelected ? AppColors.secondary : AppColors.secondary.withValues(alpha: 0.2),
-                                ),
-                              ),
-                              child: Text(
-                                s,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: isSelected ? Colors.white : AppColors.secondary,
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-
-                      AppSpacing.verticalLg,
-
-                      AppTextField(controller: nameCtrl, label: 'Department Name', hint: 'e.g. Computer Science / MPC Stream'),
-                      AppSpacing.verticalMd,
-                      AppTextField(controller: codeCtrl, label: 'Department Code', hint: 'e.g. CSE / MPC'),
-                      AppSpacing.verticalMd,
-
-                      const Text('Unit Classification:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
-                      const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: unitTypeSelection,
-                        decoration: const InputDecoration(isDense: true),
-                        items: const [
-                          DropdownMenuItem(value: 'Department', child: Text('Department')),
-                          DropdownMenuItem(value: 'Branch', child: Text('Branch')),
-                          DropdownMenuItem(value: 'Stream', child: Text('Stream')),
-                          DropdownMenuItem(value: 'Other', child: Text('Other Unit')),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) setState(() => unitTypeSelection = val);
-                        },
-                      ),
-
-                      AppSpacing.verticalXl,
-
-                      // Actions
-                      Row(
-                        children: [
-                          Expanded(
-                            child: AppButton(
-                              label: 'Cancel',
-                              variant: AppButtonVariant.outline,
-                              height: 46,
-                              onPressed: () => Navigator.pop(ctx),
-                            ),
-                          ),
-                          AppSpacing.horizontalMd,
-                          Expanded(
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.secondary,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                elevation: 0,
-                              ),
-                              onPressed: () {
-                                if (nameCtrl.text.isNotEmpty) {
-                                  controller.addDepartment(
-                                    courseId: courseId,
-                                    stageId: stageId,
-                                    name: nameCtrl.text,
-                                    code: codeCtrl.text.isNotEmpty ? codeCtrl.text : _deriveCode(nameCtrl.text),
-                                    description: unitTypeSelection,
-                                  );
-                                  Navigator.pop(ctx);
-                                }
-                              },
-                              child: const Text('Add Department', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+      builder: (ctx) => _DepartmentFormDialog(
+        controller: controller,
+        courseId: courseId,
+        stageId: stageId,
+        existingDept: existingDept,
       ),
     );
   }
@@ -228,7 +59,6 @@ class StepDepartments extends StatelessWidget {
           ),
           AppSpacing.verticalLg,
 
-          // Iterate through every course
           ...courses.map((course) {
             final courseStages = stages.where((s) => s.courseId == course.id).toList();
             courseStages.sort((a, b) => a.sequence.compareTo(b.sequence));
@@ -247,7 +77,6 @@ class StepDepartments extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Course Header Row
                   Row(
                     children: [
                       const Icon(Icons.school_rounded, color: AppColors.primary, size: 20),
@@ -276,7 +105,6 @@ class StepDepartments extends StatelessWidget {
                   const Divider(),
                   const SizedBox(height: 12),
 
-                  // Iterate Stages under this Course
                   if (courseStages.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(12.0),
@@ -321,7 +149,32 @@ class StepDepartments extends StatelessWidget {
                                 Switch(
                                   value: stage.hasAcademicUnits,
                                   activeThumbColor: AppColors.secondary,
-                                  onChanged: (val) => controller.toggleStageAcademicUnits(stage.id, val),
+                                  onChanged: (val) {
+                                    if (!val && stageDepts.isNotEmpty) {
+                                      showDialog(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: const Text('Disable Sub-Departments?'),
+                                          content: Text(
+                                            'Turning off academic units for "${stage.name}" will remove ${stageDepts.length} department(s) and their sections/HODs.',
+                                          ),
+                                          actions: [
+                                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+                                              onPressed: () {
+                                                controller.toggleStageAcademicUnits(stage.id, false);
+                                                Navigator.pop(ctx);
+                                              },
+                                              child: const Text('Disable & Remove', style: TextStyle(color: Colors.white)),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    } else {
+                                      controller.toggleStageAcademicUnits(stage.id, val);
+                                    }
+                                  },
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
@@ -337,7 +190,7 @@ class StepDepartments extends StatelessWidget {
                                       backgroundColor: AppColors.secondary.withValues(alpha: 0.1),
                                       foregroundColor: AppColors.secondary,
                                     ),
-                                    onPressed: () => _showAddDepartmentDialog(context, controller, course.id, stage.id),
+                                    onPressed: () => _showDepartmentDialog(context, controller, course.id, stage.id),
                                   ),
                                 ],
                               ],
@@ -389,13 +242,45 @@ class StepDepartments extends StatelessWidget {
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Text('${dept.name} (${dept.code})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                            Text('$secCount Sections Configured', style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight)),
+                                            Text(
+                                              '${dept.unitType} • $secCount ${secCount == 1 ? 'Section' : 'Sections'} Configured',
+                                              style: const TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
+                                            ),
                                           ],
                                         ),
                                       ),
                                       IconButton(
+                                        icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.primary),
+                                        tooltip: 'Edit Department',
+                                        onPressed: () => _showDepartmentDialog(context, controller, course.id, stage.id, existingDept: dept),
+                                      ),
+                                      IconButton(
                                         icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.error),
-                                        onPressed: () => controller.removeDepartment(dept.id),
+                                        tooltip: 'Remove Department',
+                                        onPressed: () {
+                                          if (secCount > 0) {
+                                            showDialog(
+                                              context: context,
+                                              builder: (ctx) => AlertDialog(
+                                                title: Text('Remove ${dept.name}?'),
+                                                content: Text('Removing "${dept.name}" will also delete $secCount section(s) and its HOD details.'),
+                                                actions: [
+                                                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                                                  ElevatedButton(
+                                                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+                                                    onPressed: () {
+                                                      controller.removeDepartment(dept.id);
+                                                      Navigator.pop(ctx);
+                                                    },
+                                                    child: const Text('Remove', style: TextStyle(color: Colors.white)),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                          } else {
+                                            controller.removeDepartment(dept.id);
+                                          }
+                                        },
                                       ),
                                     ],
                                   ),
@@ -433,6 +318,254 @@ class StepDepartments extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DepartmentFormDialog extends StatefulWidget {
+  final CampusHierarchyDesignerController controller;
+  final String courseId;
+  final String stageId;
+  final DepartmentModel? existingDept;
+
+  const _DepartmentFormDialog({
+    required this.controller,
+    required this.courseId,
+    required this.stageId,
+    this.existingDept,
+  });
+
+  @override
+  State<_DepartmentFormDialog> createState() => _DepartmentFormDialogState();
+}
+
+class _DepartmentFormDialogState extends State<_DepartmentFormDialog> {
+  late TextEditingController _nameCtrl;
+  late TextEditingController _codeCtrl;
+  late String _unitTypeSelection;
+  String? _validationError;
+
+  bool get _isEditing => widget.existingDept != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.existingDept?.name ?? '');
+    _codeCtrl = TextEditingController(text: widget.existingDept?.code ?? '');
+    final existingType = widget.existingDept?.unitType ?? 'Department';
+    const validTypes = ['Department', 'Branch', 'Stream', 'Other'];
+    _unitTypeSelection = validTypes.contains(existingType) ? existingType : 'Department';
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  String _deriveCode(String name) {
+    final clean = name.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    if (clean.isEmpty) return 'DEP';
+    if (clean.length <= 3) return clean.toUpperCase();
+    return clean.substring(0, 3).toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const suggestions = [
+      'Computer Science', 'Artificial Intelligence', 'Data Science', 'Electronics & Communication',
+      'Electrical Engineering', 'Mechanical Engineering', 'Civil Engineering', 'Mathematics', 'Physics',
+      'Chemistry', 'English', 'MPC Stream', 'BiPC Stream'
+    ];
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(Icons.domain_rounded, color: AppColors.secondary, size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _isEditing ? 'Edit Department' : 'Create Department',
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const Text(
+                            'Add an academic unit, branch, or stream',
+                            style: TextStyle(fontSize: 11, color: AppColors.textSecondaryLight),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Divider(height: 1),
+                const SizedBox(height: 16),
+
+                if (!_isEditing) ...[
+                  const Text('Quick Suggestions:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: suggestions.map((s) {
+                      final isSelected = _nameCtrl.text == s;
+                      return InkWell(
+                        onTap: () {
+                          setState(() {
+                            _nameCtrl.text = s;
+                            _codeCtrl.text = _deriveCode(s);
+                            _validationError = null;
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(100),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isSelected ? AppColors.secondary : AppColors.secondary.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(100),
+                            border: Border.all(color: isSelected ? AppColors.secondary : AppColors.secondary.withValues(alpha: 0.2)),
+                          ),
+                          child: Text(
+                            s,
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: isSelected ? Colors.white : AppColors.secondary),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  AppSpacing.verticalLg,
+                ],
+
+                AppTextField(
+                  controller: _nameCtrl,
+                  label: 'Department Name',
+                  hint: 'e.g. Computer Science / MPC Stream',
+                  onChanged: (_) => setState(() => _validationError = null),
+                ),
+                AppSpacing.verticalMd,
+                AppTextField(
+                  controller: _codeCtrl,
+                  label: 'Department Code',
+                  hint: 'e.g. CSE / MPC',
+                  onChanged: (_) => setState(() => _validationError = null),
+                ),
+                AppSpacing.verticalMd,
+
+                const Text('Unit Classification:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondaryLight)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: _unitTypeSelection,
+                  decoration: const InputDecoration(isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 'Department', child: Text('Department')),
+                    DropdownMenuItem(value: 'Branch', child: Text('Branch')),
+                    DropdownMenuItem(value: 'Stream', child: Text('Stream')),
+                    DropdownMenuItem(value: 'Other', child: Text('Other Unit')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _unitTypeSelection = val);
+                  },
+                ),
+
+                if (_validationError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_validationError!, style: const TextStyle(color: AppColors.error, fontSize: 12, fontWeight: FontWeight.bold)),
+                ],
+
+                AppSpacing.verticalXl,
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: 'Cancel',
+                        variant: AppButtonVariant.outline,
+                        height: 46,
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    AppSpacing.horizontalMd,
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.secondary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                        ),
+                        onPressed: () {
+                          final name = _nameCtrl.text.trim();
+                          if (name.isEmpty) {
+                            setState(() => _validationError = 'Please enter a department name.');
+                            return;
+                          }
+                          final code = (_codeCtrl.text.trim().isNotEmpty ? _codeCtrl.text.trim() : _deriveCode(name)).toUpperCase();
+                          if (widget.controller.hasDepartmentCode(widget.stageId, code, excludeDeptId: widget.existingDept?.id)) {
+                            setState(() => _validationError = 'Code "$code" already exists in this stage.');
+                            return;
+                          }
+                          if (_isEditing) {
+                            widget.controller.updateDepartment(
+                              widget.existingDept!.id,
+                              name: name,
+                              code: code,
+                              unitType: _unitTypeSelection,
+                            );
+                          } else {
+                            widget.controller.addDepartment(
+                              courseId: widget.courseId,
+                              stageId: widget.stageId,
+                              name: name,
+                              code: code,
+                              unitType: _unitTypeSelection,
+                            );
+                          }
+                          Navigator.pop(context);
+                        },
+                        child: Text(
+                          _isEditing ? 'Save Changes' : 'Add Department',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -15,6 +15,36 @@ function hashToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+function escapeHtml(value: string): string {
+    return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function isValidEmailFormat(email: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+async function validateInstitutionalEmail(institutionId: string, cleanEmail: string) {
+    if (!isValidEmailFormat(cleanEmail)) {
+        throw new HttpsError('invalid-argument', `Invalid email address: ${cleanEmail}`);
+    }
+    const collegeSnap = await db.collection('colleges').doc(institutionId).get();
+    if (collegeSnap.exists) {
+        const cData = collegeSnap.data() || {};
+        const domain = String(cData.domain || cData.officialDomain || '').trim().toLowerCase();
+        if (domain && !cleanEmail.endsWith(`@${domain}`)) {
+            throw new HttpsError(
+                'invalid-argument',
+                `Email "${cleanEmail}" must belong to the official institutional domain @${domain}.`
+            );
+        }
+    }
+}
+
 // Security Helper: Ensure caller is College Admin for this institution
 async function verifyCollegeAdmin(request: any, institutionId: string) {
     if (!request.auth) {
@@ -208,6 +238,7 @@ async function doInviteHod(
     stageId?: string
 ) {
     const cleanEmail = email.trim().toLowerCase();
+    await validateInstitutionalEmail(institutionId, cleanEmail);
     let resolvedStageId = stageId || '';
 
     if (departmentId && departmentId.trim() !== '') {
@@ -270,11 +301,11 @@ async function doInviteHod(
         await transporter.sendMail({
             from: `"Universtree Onboarding" <${smtpEmail}>`,
             to: cleanEmail,
-            subject: `Action Required: Leadership Invitation for ${fullName}`,
+            subject: `Action Required: Leadership Invitation for ${fullName.trim()}`,
             html: `<div style="font-family: Arial, sans-serif; padding: 20px;">
                 <h2>Welcome to Universtree Leadership</h2>
-                <p>Hello <strong>${fullName}</strong>,</p>
-                <p>You have been appointed as <strong>${designation}</strong> (${departmentId ? 'HOD' : 'Stage Coordinator'}) at your institution.</p>
+                <p>Hello <strong>${escapeHtml(fullName.trim())}</strong>,</p>
+                <p>You have been appointed as <strong>${escapeHtml(designation.trim())}</strong> (${departmentId ? 'HOD' : 'Stage Coordinator'}) at your institution.</p>
                 <p><a href="${activationUrl}" style="background-color: #0d6efd; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Activate Account & Set Password</a></p>
               </div>`,
         });
@@ -1140,9 +1171,158 @@ export const acceptInstitutionInvitation = onCall(async (request) => {
 });
 
 export const acceptFacultyInvitation = onCall(async (request) => {
-    const { invitationId, token, password } = request.data || {};
-    if (!invitationId || !token || !password) throw new HttpsError('invalid-argument', 'Invitation ID, Token, and Password are required.');
-    return { success: true };
+    const { invitationId, token, password, institutionId: providedInstitutionId } = request.data || {};
+    const cleanInvId = String(invitationId || '').trim();
+    const cleanToken = String(token || '').trim();
+    const cleanPassword = String(password || '');
+
+    if (!cleanInvId || !cleanToken || cleanPassword.length < 8) {
+        throw new HttpsError(
+            'invalid-argument',
+            'Invitation ID, valid activation token, and a password of at least 8 characters are required.'
+        );
+    }
+
+    let invRef: FirebaseFirestore.DocumentReference | null = null;
+    if (providedInstitutionId && String(providedInstitutionId).trim() !== '') {
+        invRef = db
+            .collection('colleges')
+            .doc(String(providedInstitutionId).trim())
+            .collection('faculty_invitations')
+            .doc(cleanInvId);
+    } else {
+        const snap = await db
+            .collectionGroup('faculty_invitations')
+            .where('id', '==', cleanInvId)
+            .limit(1)
+            .get();
+        if (!snap.empty) {
+            invRef = snap.docs[0].ref;
+        }
+    }
+
+    if (!invRef) {
+        throw new HttpsError('not-found', 'Invitation not found.');
+    }
+
+    let invData: FirebaseFirestore.DocumentData = {};
+    await db.runTransaction(async (transaction) => {
+        const invSnap = await transaction.get(invRef!);
+        if (!invSnap.exists) {
+            throw new HttpsError('not-found', 'Invitation not found.');
+        }
+        const data = invSnap.data()!;
+        if (data.status !== 'pending') {
+            throw new HttpsError('failed-precondition', `Invitation has already been ${data.status}.`);
+        }
+        const expiresAtMs = data.expires_at?.toMillis?.() ?? 0;
+        if (expiresAtMs && Date.now() > expiresAtMs) {
+            transaction.update(invRef!, { status: 'expired' });
+            throw new HttpsError('deadline-exceeded', 'This invitation link has expired.');
+        }
+
+        const storedHash = String(data.hashed_token || '');
+        const providedHash = hashToken(cleanToken);
+        if (!storedHash || !safeEqualHex(storedHash, providedHash)) {
+            throw new HttpsError('permission-denied', 'Invalid activation token.');
+        }
+
+        invData = data;
+        transaction.update(invRef!, {
+            status: 'accepted',
+            accepted_at: FieldValue.serverTimestamp(),
+        });
+    });
+
+    const institutionId = String(invData.institution_id || '').trim();
+    const email = String(invData.email || '').trim().toLowerCase();
+    const fullName = String(invData.full_name || '').trim();
+    const role = String(invData.role || 'faculty').trim().toLowerCase();
+    const courseId = String(invData.course_id || '').trim();
+    const stageId = String(invData.stage_id || '').trim();
+    const departmentId = String(invData.department_id || '').trim();
+    const designation = String(invData.designation || 'Professor').trim();
+    const employmentType = String(invData.employment_type || 'full_time').trim();
+
+    let userRecord: admin.auth.UserRecord;
+    try {
+        userRecord = await admin.auth().getUserByEmail(email);
+        userRecord = await admin.auth().updateUser(userRecord.uid, {
+            password: cleanPassword,
+            displayName: fullName || userRecord.displayName,
+            emailVerified: true,
+        });
+    } catch (err: any) {
+        if (err?.code === 'auth/user-not-found') {
+            userRecord = await admin.auth().createUser({
+                email,
+                password: cleanPassword,
+                displayName: fullName,
+                emailVerified: true,
+            });
+        } else {
+            throw new HttpsError('internal', 'Failed to activate faculty credentials.');
+        }
+    }
+
+    const existingClaims = userRecord.customClaims || {};
+    await admin.auth().setCustomUserClaims(userRecord.uid, {
+        ...existingClaims,
+        role,
+        collegeId: institutionId,
+        departmentId,
+        stageId,
+    });
+
+    const batch = db.batch();
+    batch.set(db.collection('users').doc(userRecord.uid), {
+        uid: userRecord.uid,
+        email,
+        display_name: fullName,
+        role: role === 'hod' || role === 'stage_coordinator' ? 'faculty' : role,
+        leadership_role: role,
+        verification_status: 'verified',
+        college_id: institutionId,
+        tenant_id: institutionId,
+        course_id: courseId,
+        stage_id: stageId,
+        department_id: departmentId,
+        designation,
+        updated_at: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    const collegeRef = db.collection('colleges').doc(institutionId);
+    batch.set(collegeRef.collection('faculty_profiles').doc(userRecord.uid), {
+        id: userRecord.uid,
+        uid: userRecord.uid,
+        institution_id: institutionId,
+        course_id: courseId,
+        stage_id: stageId,
+        department_id: departmentId,
+        full_name: fullName,
+        email,
+        designation,
+        employment_type: employmentType,
+        role,
+        status: 'active',
+        created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    if (role === 'hod' && departmentId) {
+        batch.set(collegeRef.collection('departments').doc(departmentId), {
+            hod_faculty_id: userRecord.uid,
+            updated_at: FieldValue.serverTimestamp(),
+        }, { merge: true });
+    } else if (role === 'stage_coordinator' && stageId) {
+        batch.set(collegeRef.collection('stages').doc(stageId), {
+            hod_faculty_id: userRecord.uid,
+            updated_at: FieldValue.serverTimestamp(),
+        }, { merge: true });
+    }
+
+    await batch.commit();
+    return { success: true, institutionId, role, uid: userRecord.uid };
 });
 // ============================================================================
 // 5B. ATOMIC CAMPUS HIERARCHY FINALIZATION (COURSES, STAGES, DEPTS, SECTIONS, HODS)
@@ -1185,6 +1365,31 @@ export const finalizeCampusHierarchy = onCall(async (request) => {
     await verifyCollegeAdmin(request, institutionId);
 
     const collegeRef = db.collection('colleges').doc(institutionId);
+    const collegeSnap = await collegeRef.get();
+    if (collegeSnap.exists && collegeSnap.data()?.setup_completed === true) {
+        throw new HttpsError(
+            'already-exists',
+            'Campus hierarchy has already been finalized for this institution.'
+        );
+    }
+
+    const officialDomain = String(
+        collegeSnap.data()?.domain || collegeSnap.data()?.officialDomain || ''
+    ).trim().toLowerCase();
+
+    for (const hod of Array.isArray(hods) ? hods : []) {
+        const cleanEmail = String(hod.email || '').trim().toLowerCase();
+        if (!cleanEmail) continue;
+        if (!isValidEmailFormat(cleanEmail)) {
+            throw new HttpsError('invalid-argument', `Invalid leadership email: ${cleanEmail}`);
+        }
+        if (officialDomain && !cleanEmail.endsWith(`@${officialDomain}`)) {
+            throw new HttpsError(
+                'invalid-argument',
+                `Leadership email "${cleanEmail}" must belong to @${officialDomain}.`
+            );
+        }
+    }
     const ops: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
 
     const courseIdMap: Record<string, string> = {};
@@ -1438,8 +1643,8 @@ export const finalizeCampusHierarchy = onCall(async (request) => {
                         subject: `Action Required: Leadership Invitation for ${item.fullName}`,
                         html: `<div style="font-family: Arial, sans-serif; padding: 20px;">
                             <h2>Welcome to Universtree Leadership</h2>
-                            <p>Hello <strong>${item.fullName}</strong>,</p>
-                            <p>You have been appointed as <strong>${item.designation}</strong> (${item.isHod ? 'HOD' : 'Stage Coordinator'}) at your institution.</p>
+                            <p>Hello <strong>${escapeHtml(item.fullName)}</strong>,</p>
+                            <p>You have been appointed as <strong>${escapeHtml(item.designation)}</strong> (${item.isHod ? 'HOD' : 'Stage Coordinator'}) at your institution.</p>
                             <p><a href="${activationUrl}" style="background-color: #0d6efd; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Activate Account & Set Password</a></p>
                           </div>`,
                     });

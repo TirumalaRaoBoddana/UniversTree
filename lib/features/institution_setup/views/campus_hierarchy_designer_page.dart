@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../models/user_model.dart';
 import '../../../repositories/firebase_auth_repository.dart';
 import '../../../routing/app_routes.dart';
 import '../../../widgets/app_button.dart';
@@ -35,7 +35,6 @@ class CampusHierarchyDesignerPage extends StatefulWidget {
 
 class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPage> {
   CampusHierarchyDesignerController? _controller;
-  UserModel? _currentUser;
   String _collegeName = 'Campus Institution';
   bool _initializing = true;
 
@@ -51,37 +50,61 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
       String targetId = widget.institutionId.isNotEmpty ? widget.institutionId : (user?.collegeId ?? '');
 
       if (targetId.isEmpty && user != null) {
-        // Resolve targetId from registration request if user.collegeId was not populated on profile yet
         final regQuery = await FirebaseFirestore.instance
             .collection('college_registration_requests')
             .where('applicantUid', isEqualTo: user.uid)
             .get();
 
         if (regQuery.docs.isNotEmpty) {
-          final regData = regQuery.docs.first.data();
-          final domain = (regData['institution']?['officialDomain'] as String?)?.toLowerCase();
-          if (domain != null && domain.isNotEmpty) {
-            targetId = domain.replaceAll('.', '_');
+          final docs = regQuery.docs.toList();
+          docs.sort((a, b) {
+            DateTime parseTime(dynamic val) {
+              if (val is Timestamp) return val.toDate();
+              if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+              return DateTime.fromMillisecondsSinceEpoch(0);
+            }
+
+            final aTime = parseTime(a.data()['updatedAt'] ?? a.data()['updated_at']);
+            final bTime = parseTime(b.data()['updatedAt'] ?? b.data()['updated_at']);
+            return bTime.compareTo(aTime);
+          });
+
+          final regData = docs.first.data();
+          final approvedCollegeId = (regData['collegeId'] as String?)?.trim() ?? '';
+          if (approvedCollegeId.isNotEmpty) {
+            targetId = approvedCollegeId;
           } else {
-            targetId = regQuery.docs.first.id;
+            final domain = (regData['institution']?['officialDomain'] as String?)?.trim().toLowerCase();
+            if (domain != null && domain.isNotEmpty) {
+              targetId = domain.replaceAll('.', '_');
+            } else {
+              targetId = docs.first.id;
+            }
           }
         }
       }
 
       if (targetId.isNotEmpty) {
         String resolvedName = 'Campus Institution';
+        bool alreadyCompleted = false;
         try {
           final collegeDoc = await FirebaseFirestore.instance.collection('colleges').doc(targetId).get();
           if (collegeDoc.exists && collegeDoc.data() != null) {
-            resolvedName = collegeDoc.data()?['name'] as String? ?? 'Campus Institution';
+            final cData = collegeDoc.data()!;
+            resolvedName = cData['name'] as String? ?? 'Campus Institution';
+            alreadyCompleted = cData['setup_completed'] == true;
           } else if (user?.displayName != null && user!.displayName.isNotEmpty) {
             resolvedName = user.displayName;
           }
         } catch (_) {}
 
+        if (alreadyCompleted && mounted) {
+          context.go(AppRoutes.collegeAdminDashboard);
+          return;
+        }
+
         if (mounted) {
           setState(() {
-            _currentUser = user;
             _collegeName = resolvedName;
             _controller = CampusHierarchyDesignerController(targetId);
             _initializing = false;
@@ -145,16 +168,31 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
     if (_controller == null) {
       return AppScaffold(
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Text('Could not resolve campus identity.'),
-              const SizedBox(height: 16),
-              AppButton(
-                label: 'Sign Out',
-                onPressed: () => context.go(AppRoutes.welcome),
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.account_balance_outlined, size: 48, color: AppColors.error),
+                const SizedBox(height: 12),
+                const Text(
+                  'Could not resolve your approved campus workspace.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                const SizedBox(height: 16),
+                AppButton(
+                  label: 'Sign Out',
+                  icon: Icons.logout_rounded,
+                  onPressed: () async {
+                    await FirebaseAuth.instance.signOut();
+                    if (context.mounted) {
+                      context.go(AppRoutes.welcome);
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -217,11 +255,6 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
                   tooltip: 'Live Hierarchy Preview',
                   onPressed: () => _showMobilePreviewModal(context),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.textSecondaryLight),
-                  tooltip: 'Exit Designer',
-                  onPressed: () => context.go(AppRoutes.welcome),
-                ),
                 const SizedBox(width: 8),
               ],
             ),
@@ -232,7 +265,6 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
                 return Column(
                   children: [
                     const HierarchyProgressHeader(),
-
                     Expanded(
                       child: isWide
                           ? Row(

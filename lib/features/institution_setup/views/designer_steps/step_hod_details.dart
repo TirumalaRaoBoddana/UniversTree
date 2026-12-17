@@ -6,7 +6,6 @@ import '../../../../models/department_model.dart';
 import '../../../../models/stage_model.dart';
 import '../../../../models/course_model.dart';
 import '../../../../widgets/app_button.dart';
-import '../../../../widgets/app_card.dart';
 import '../../../../widgets/app_text_field.dart';
 import '../../controllers/campus_hierarchy_designer_controller.dart';
 
@@ -216,10 +215,10 @@ class _StepHodDetailsState extends State<StepHodDetails> {
                             hod: hod,
                             controller: controller,
                           );
-                        }).toList(),
+                        }),
                       ],
                     );
-                  }).toList(),
+                  }),
               ],
             ),
           ),
@@ -242,6 +241,17 @@ class _StepHodDetailsState extends State<StepHodDetails> {
                   label: _activeCourseIndex < courses.length - 1 ? 'Next Program' : 'Continue to Invitations',
                   height: 48,
                   onPressed: () {
+                    final emailErr = controller.validateAllEnteredLeaderEmails();
+                    if (emailErr != null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(emailErr),
+                          backgroundColor: AppColors.error,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                      return;
+                    }
                     if (_activeCourseIndex < courses.length - 1) {
                       setState(() => _activeCourseIndex++);
                     } else {
@@ -289,6 +299,17 @@ class _HodCardItemState extends State<_HodCardItem> {
     _emailController = TextEditingController(text: widget.hod.email);
     _phoneController = TextEditingController(text: widget.hod.phoneNumber);
     _employeeIdController = TextEditingController(text: widget.hod.employeeId);
+  }
+
+  @override
+  void didUpdateWidget(covariant _HodCardItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dept.id != widget.dept.id) {
+      _nameController.text = widget.hod.fullName;
+      _emailController.text = widget.hod.email;
+      _phoneController.text = widget.hod.phoneNumber;
+      _employeeIdController.text = widget.hod.employeeId;
+    }
   }
 
   @override
@@ -417,7 +438,7 @@ class _HodCardItemState extends State<_HodCardItem> {
 
               final designationDropdown = DropdownButtonFormField<String>(
                 isExpanded: true,
-                value: widget.hod.designation,
+                initialValue: widget.hod.designation,
                 decoration: const InputDecoration(labelText: 'Designation'),
                 items: const [
                   DropdownMenuItem(value: 'Professor', child: Text('Professor', overflow: TextOverflow.ellipsis)),
@@ -432,7 +453,7 @@ class _HodCardItemState extends State<_HodCardItem> {
 
               final employmentDropdown = DropdownButtonFormField<String>(
                 isExpanded: true,
-                value: widget.hod.employmentType,
+                initialValue: widget.hod.employmentType,
                 decoration: const InputDecoration(labelText: 'Employment Type'),
                 items: const [
                   DropdownMenuItem(value: 'full_time', child: Text('Full-time', overflow: TextOverflow.ellipsis)),
@@ -502,6 +523,17 @@ class _StageHodCardItemState extends State<_StageHodCardItem> {
     _emailController = TextEditingController(text: widget.hod.email);
     _phoneController = TextEditingController(text: widget.hod.phoneNumber);
     _employeeIdController = TextEditingController(text: widget.hod.employeeId);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StageHodCardItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stage.id != widget.stage.id) {
+      _nameController.text = widget.hod.fullName;
+      _emailController.text = widget.hod.email;
+      _phoneController.text = widget.hod.phoneNumber;
+      _employeeIdController.text = widget.hod.employeeId;
+    }
   }
 
   @override
@@ -630,7 +662,7 @@ class _StageHodCardItemState extends State<_StageHodCardItem> {
 
               final designationDropdown = DropdownButtonFormField<String>(
                 isExpanded: true,
-                value: widget.hod.designation,
+                initialValue: widget.hod.designation,
                 decoration: const InputDecoration(labelText: 'Designation'),
                 items: const [
                   DropdownMenuItem(value: 'Professor', child: Text('Professor', overflow: TextOverflow.ellipsis)),
@@ -645,7 +677,7 @@ class _StageHodCardItemState extends State<_StageHodCardItem> {
 
               final employmentDropdown = DropdownButtonFormField<String>(
                 isExpanded: true,
-                value: widget.hod.employmentType,
+                initialValue: widget.hod.employmentType,
                 decoration: const InputDecoration(labelText: 'Employment Type'),
                 items: const [
                   DropdownMenuItem(value: 'full_time', child: Text('Full-time', overflow: TextOverflow.ellipsis)),
