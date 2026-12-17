@@ -46,12 +46,21 @@
   ],
   "hosting": {
     "public": "universtree-admin-console/out",
+    "cleanUrls": true,
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
     ],
     "rewrites": [
+      {
+        "source": "/auth/activate",
+        "destination": "/auth/activate.html"
+      },
+      {
+        "source": "/auth/activate-faculty",
+        "destination": "/auth/activate-faculty.html"
+      },
       {
         "source": "**",
         "destination": "/index.html"

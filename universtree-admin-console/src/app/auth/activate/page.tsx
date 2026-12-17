@@ -11,24 +11,21 @@ function ActivationContent() {
   const searchParams = useSearchParams();
   const invitationId = searchParams.get('invitationId') || '';
   const token = searchParams.get('token') || '';
-  const isFallback = searchParams.get('fallback') === '1';
 
   const query = new URLSearchParams();
   if (invitationId) query.set('invitationId', invitationId);
   if (token) query.set('token', token);
   const queryString = query.toString() ? `?${query.toString()}` : '';
 
-  const fallbackUrl = encodeURIComponent(
-    `https://universtree-3d91e.web.app/auth/activate${queryString}${queryString ? '&' : '?'}fallback=1`
-  );
+  const fallbackUrl = encodeURIComponent(GITHUB_RELEASES_URL);
   const androidIntentUrl = `intent://universtree-3d91e.web.app/auth/activate${queryString}#Intent;scheme=https;package=com.universtree.app;S.browser_fallback_url=${fallbackUrl};end`;
 
   useEffect(() => {
     const isAndroid = /Android/i.test(navigator.userAgent);
-    if (isAndroid && !isFallback) {
+    if (isAndroid) {
       window.location.href = androidIntentUrl;
     }
-  }, [androidIntentUrl, isFallback]);
+  }, [androidIntentUrl]);
 
   return (
     <div className="min-h-screen bg-brand-950 flex items-center justify-center p-4 sm:p-6 lg:p-8">
