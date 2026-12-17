@@ -18,6 +18,7 @@ import '../../../widgets/app_text_field.dart';
 import '../../../routing/app_routes.dart';
 import '../controllers/college_registration_controller.dart';
 import '../../../core/validators/website_validator.dart';
+import '../../../core/widgets/exit_app_dialog.dart';
 
 Future<void> _navigateToInstitutionSetup(BuildContext context, {String? preferredInstitutionId}) async {
   String instId = (preferredInstitutionId ?? '').trim();
@@ -155,16 +156,18 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
           .get();
 
       if (activeDraft.docs.isNotEmpty) {
-        final status = activeDraft.docs.first.data()['status'];
+        final docs = activeDraft.docs.toList();
+        final latestData = docs.first.data();
+        final status = latestData['status'];
 
-        if (status == 'submitted' ||
-            status == 'resubmitted' ||
-            status == 'under_review') {
-          if (context.mounted) context.go(AppRoutes.welcome);
-          return;
-        } else if (status == 'approved') {
-          final d = activeDraft.docs.first.data();
-          final approvedInstId = (d['collegeId'] ?? d['college_id'] ?? d['institutionId'] ?? d['institution_id'] ?? '').toString().trim();
+        if (status == 'approved') {
+          final approvedInstId = (latestData['collegeId'] ??
+                  latestData['college_id'] ??
+                  latestData['institutionId'] ??
+                  latestData['institution_id'] ??
+                  '')
+              .toString()
+              .trim();
           if (context.mounted) {
             await _navigateToInstitutionSetup(context, preferredInstitutionId: approvedInstId);
           }
@@ -172,9 +175,13 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
         }
       }
 
-      if (context.mounted) context.go(AppRoutes.roleSelection);
+      if (context.mounted) {
+        await showExitAppDialog(context);
+      }
     } catch (e) {
-      if (context.mounted) context.go(AppRoutes.roleSelection);
+      if (context.mounted) {
+        await showExitAppDialog(context);
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -183,6 +190,7 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
       }
     }
   }
+
 
 
   void _showAddWebsiteDialog(
@@ -485,17 +493,21 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handleTopBarBackNavigation(context);
-      },
-      child: Consumer<CollegeRegistrationController>(
-        builder: (context, controller, _) {
-          final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Consumer<CollegeRegistrationController>(
+      builder: (context, controller, _) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
 
-          return Scaffold(
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            if (!controller.isSubmitted && controller.currentStep > 0) {
+              controller.previousStep();
+              return;
+            }
+            showExitAppDialog(context);
+          },
+          child: Scaffold(
             backgroundColor:
             isDark ? const Color(0xFF0B1220) : const Color(0xFFF1F5F9),
             body: SafeArea(
@@ -572,9 +584,9 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
                 },
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 

@@ -42,6 +42,14 @@ final GoRouter appRouter = GoRouter(
       return null;
     }
 
+    // 0. Never let a signed-in (non-anonymous) user land back on Role Selection
+    // ("How will you use Universtree?") via back navigation.
+    if (location == AppRoutes.roleSelection &&
+        currentUser != null &&
+        !currentUser.isAnonymous) {
+      return AppRoutes.splash;
+    }
+
     // 1. Guard all College Administrator routes (dashboard, setup, sections, academic-years)
     if (location.startsWith('/college-admin/')) {
       if (currentUser == null || currentUser.isAnonymous) {

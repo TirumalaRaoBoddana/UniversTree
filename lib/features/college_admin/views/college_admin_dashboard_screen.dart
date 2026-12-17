@@ -16,6 +16,7 @@ import '../../../widgets/app_button.dart';
 import '../../../widgets/app_card.dart';
 import '../../../widgets/app_scaffold.dart';
 import '../../../widgets/app_text_field.dart';
+import '../../../core/widgets/exit_app_dialog.dart';
 import '../controllers/hierarchy_management_controller.dart';
 
 class CollegeAdminDashboardScreen extends StatefulWidget {
@@ -137,9 +138,15 @@ class _CollegeAdminDashboardScreenState extends State<CollegeAdminDashboardScree
       );
     }
 
-    return ChangeNotifierProvider.value(
-      value: _controller!,
-      child: DefaultTabController(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        showExitAppDialog(context);
+      },
+      child: ChangeNotifierProvider.value(
+        value: _controller!,
+        child: DefaultTabController(
         length: 3,
         child: AppScaffold(
           appBar: AppBar(
@@ -179,6 +186,7 @@ class _CollegeAdminDashboardScreenState extends State<CollegeAdminDashboardScree
             ],
           ),
         ),
+      ),
       ),
     );
   }

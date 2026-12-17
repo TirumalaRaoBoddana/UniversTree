@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -5,13 +6,20 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_scaffold.dart';
 import '../../../routing/app_routes.dart';
+import '../../../core/widgets/exit_app_dialog.dart';
 
 class FacultyPendingScreen extends StatelessWidget {
   const FacultyPendingScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return AppScaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        showExitAppDialog(context);
+      },
+      child: AppScaffold(
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.xl),
@@ -51,11 +59,15 @@ class FacultyPendingScreen extends StatelessWidget {
               AppButton(
                 label: 'Sign Out',
                 variant: AppButtonVariant.text,
-                onPressed: () => context.go(AppRoutes.welcome),
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (context.mounted) context.go(AppRoutes.welcome);
+                },
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -66,7 +78,13 @@ class CollegePendingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppScaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        showExitAppDialog(context);
+      },
+      child: AppScaffold(
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.xl),
@@ -106,11 +124,15 @@ class CollegePendingScreen extends StatelessWidget {
               AppButton(
                 label: 'Return to Welcome',
                 variant: AppButtonVariant.text,
-                onPressed: () => context.go(AppRoutes.welcome),
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (context.mounted) context.go(AppRoutes.welcome);
+                },
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -121,7 +143,13 @@ class CollegeRejectedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppScaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        showExitAppDialog(context);
+      },
+      child: AppScaffold(
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.xl),
@@ -160,6 +188,7 @@ class CollegeRejectedScreen extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -169,7 +198,13 @@ class AccountSuspendedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppScaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        showExitAppDialog(context);
+      },
+      child: AppScaffold(
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.xl),
@@ -203,11 +238,15 @@ class AccountSuspendedScreen extends StatelessWidget {
               AppButton(
                 label: 'Sign Out',
                 variant: AppButtonVariant.outline,
-                onPressed: () => context.go(AppRoutes.welcome),
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (context.mounted) context.go(AppRoutes.welcome);
+                },
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import '../../../repositories/firebase_auth_repository.dart';
 import '../../../routing/app_routes.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_scaffold.dart';
+import '../../../core/widgets/exit_app_dialog.dart';
 import '../controllers/campus_hierarchy_designer_controller.dart';
 import '../widgets/hierarchy_progress_header.dart';
 import '../widgets/live_hierarchy_preview.dart';
@@ -202,6 +203,18 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
       value: _controller!,
       child: Consumer<CampusHierarchyDesignerController>(
         builder: (context, controller, child) {
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, result) {
+              if (didPop) return;
+              if (controller.currentStep > 0) {
+                controller.setStep(controller.currentStep - 1);
+                return;
+              }
+              showExitAppDialog(context);
+            },
+            child: Builder(
+              builder: (context) {
           if (!controller.isDraftLoaded) {
             return AppScaffold(
               maxWidth: 1280,
@@ -288,6 +301,9 @@ class _CampusHierarchyDesignerPageState extends State<CampusHierarchyDesignerPag
                     ),
                   ],
                 );
+              },
+            ),
+          );
               },
             ),
           );
