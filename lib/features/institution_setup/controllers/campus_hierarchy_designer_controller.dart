@@ -35,7 +35,7 @@ class LocalHodDraft {
     this.invitationStatus = 'not_generated',
   });
 
-  Map<String, dynamic> toMap() {
+  JsonMap toMap() {
     return {
       'departmentId': departmentId,
       'fullName': fullName,
@@ -50,7 +50,7 @@ class LocalHodDraft {
     };
   }
 
-  factory LocalHodDraft.fromMap(Map<String, dynamic> map) {
+  factory LocalHodDraft.fromMap(JsonMap map) {
     return LocalHodDraft(
       departmentId: map['departmentId'] as String? ?? '',
       fullName: map['fullName'] as String? ?? '',
@@ -71,6 +71,8 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final String institutionId;
   String get userId => FirebaseAuth.instance.currentUser?.uid ?? '';
+
+  bool _isDisposed = false;
 
   int _currentStep = 0; // 0: Courses, 1: Stages, 2: Depts, 3: Sections, 4: HOD Details, 5: Invitations, 6: Review
   int get currentStep => _currentStep;
@@ -110,40 +112,87 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   List<SectionModel> _sections = [];
   List<SectionModel> get sections => _sections;
 
-  Map<String, LocalHodDraft> _hods = {}; // departmentId -> LocalHodDraft
+  Map<String, LocalHodDraft> _hods = {}; // departmentId or stageId -> LocalHodDraft
   Map<String, LocalHodDraft> get hods => _hods;
+
+  // Derived leadership helpers (supports both Department HODs & Direct Stage Coordinators)
+  List<StageModel> get directCoordinatorStages {
+    return _stages.where((stage) {
+      if (!stage.hasAcademicUnits) return true;
+      return _departments.where((d) => d.stageId == stage.id).isEmpty;
+    }).toList();
+  }
+
+  int get totalRequiredLeaders => _departments.length + directCoordinatorStages.length;
+
+  int get configuredLeadersCount {
+    int count = 0;
+    for (final dept in _departments) {
+      final hod = _hods[dept.id];
+      if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+        count++;
+      }
+    }
+    for (final stage in directCoordinatorStages) {
+      final hod = _hods[stage.id];
+      if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  int get pendingInvitationsCount {
+    final activeUnitIds = <String>{
+      ..._departments.map((d) => d.id),
+      ...directCoordinatorStages.map((s) => s.id),
+    };
+    return activeUnitIds.where((id) => _hods[id]?.invitationStatus == 'pending').length;
+  }
 
   CampusHierarchyDesignerController(this.institutionId) {
     loadDraftOrExistingStructure();
   }
 
+  void _safeNotify() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
+  }
+
   void setStep(int step) {
     if (step >= 0 && step <= 6) {
       _currentStep = step;
-      notifyListeners();
+      _safeNotify();
       _saveDraftToFirestore();
     }
   }
 
   void selectNode(String? nodeId) {
     _selectedNodeId = nodeId;
-    notifyListeners();
+    _safeNotify();
   }
 
   void clearMessages() {
     _errorMessage = null;
     _successMessage = null;
-    notifyListeners();
+    _safeNotify();
   }
 
   // --- 1. LOAD STRUCTURE / DRAFT (4-TIER RECOVERY) ---
   Future<void> loadDraftOrExistingStructure() async {
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
-      Map<String, dynamic>? data;
+      JsonMap? data;
 
       // Tier 1: Local SharedPreferences by User UID
       if (userId.isNotEmpty) {
@@ -151,7 +200,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           final prefs = await SharedPreferences.getInstance();
           final localStr = prefs.getString('hierarchy_draft_user_$userId');
           if (localStr != null && localStr.isNotEmpty) {
-            data = jsonDecode(localStr) as Map<String, dynamic>?;
+            data = jsonDecode(localStr) as JsonMap?;
           }
         } catch (_) {}
       }
@@ -162,7 +211,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           final prefs = await SharedPreferences.getInstance();
           final localStr = prefs.getString('hierarchy_draft_$institutionId');
           if (localStr != null && localStr.isNotEmpty) {
-            data = jsonDecode(localStr) as Map<String, dynamic>?;
+            data = jsonDecode(localStr) as JsonMap?;
           }
         } catch (_) {}
       }
@@ -197,12 +246,14 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
           }
         } catch (_) {}
       }
-      
+
       // Fetch Domain
       try {
         final collegeDoc = await _firestore.collection('colleges').doc(institutionId).get();
         if (collegeDoc.exists && collegeDoc.data() != null) {
-          final domain = collegeDoc.data()?['domain'] as String? ?? collegeDoc.data()?['officialDomain'] as String? ?? '';
+          final domain = collegeDoc.data()?['domain'] as String? ??
+              collegeDoc.data()?['officialDomain'] as String? ??
+              '';
           if (domain.isNotEmpty) {
             _collegeDomain = domain;
           }
@@ -212,45 +263,59 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       if (data != null) {
         _currentStep = (data['current_step'] as num?)?.toInt() ?? 0;
 
-        final rawCourses = List<Map<String, dynamic>>.from(data['courses'] as List? ?? []);
-        _courses = rawCourses.map((m) => CourseModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
+        final rawCourses = List<JsonMap>.from(data['courses'] as List? ?? []);
+        _courses = rawCourses
+            .map((m) => CourseModel.fromMap(m, m['id'] as String? ?? const Uuid().v4()))
+            .toList();
 
-        final rawStages = List<Map<String, dynamic>>.from(data['stages'] as List? ?? []);
-        _stages = rawStages.map((m) => StageModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
+        final rawStages = List<JsonMap>.from(data['stages'] as List? ?? []);
+        _stages = rawStages
+            .map((m) => StageModel.fromMap(m, m['id'] as String? ?? const Uuid().v4()))
+            .toList();
 
-        final rawDepts = List<Map<String, dynamic>>.from(data['departments'] as List? ?? []);
-        _departments = rawDepts.map((m) => DepartmentModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
+        final rawDepts = List<JsonMap>.from(data['departments'] as List? ?? []);
+        _departments = rawDepts
+            .map((m) => DepartmentModel.fromMap(m, m['id'] as String? ?? const Uuid().v4()))
+            .toList();
 
-        final rawSections = List<Map<String, dynamic>>.from(data['sections'] as List? ?? []);
-        _sections = rawSections.map((m) => SectionModel.fromMap(m, m['id'] as String? ?? const Uuid().v4())).toList();
+        final rawSections = List<JsonMap>.from(data['sections'] as List? ?? []);
+        _sections = rawSections
+            .map((m) => SectionModel.fromMap(m, m['id'] as String? ?? const Uuid().v4()))
+            .toList();
 
-        final rawHods = Map<String, dynamic>.from(data['hods'] as Map? ?? {});
-        _hods = rawHods.map((key, value) => MapEntry(key, LocalHodDraft.fromMap(Map<String, dynamic>.from(value))));
+        final rawHods = JsonMap.from(data['hods'] as Map? ?? {});
+        _hods = rawHods.map(
+          (key, value) => MapEntry(key, LocalHodDraft.fromMap(JsonMap.from(value as Map))),
+        );
       } else {
-        // Otherwise, fetch active collections from Firestore
+        // Otherwise, fetch active collections from Firestore (including stages!)
         _courses = await _repository.getCourses(institutionId);
+        _stages = await _repository.getStages(institutionId);
         _departments = await _repository.getDepartments(institutionId);
         _sections = await _repository.getSections(institutionId);
 
-        for (var dept in _departments) {
+        for (final dept in _departments) {
           _hods[dept.id] = LocalHodDraft(departmentId: dept.id);
+        }
+        for (final stage in directCoordinatorStages) {
+          _hods.putIfAbsent(stage.id, () => LocalHodDraft(departmentId: stage.id));
         }
       }
     } catch (e) {
       _errorMessage = 'Failed to load structure: $e';
     } finally {
       _isLoading = false;
-      _isDraftLoaded = true; // Mark draft as loaded safely!
-      notifyListeners();
+      _isDraftLoaded = true;
+      _safeNotify();
     }
   }
 
   // --- 2. AUTOMATIC NON-BLOCKING BACKGROUND AUTOSAVE ---
   Future<void> _saveDraftToFirestore() async {
-    if (!_isDraftLoaded) return; // CRITICAL: Prevent saving until draft loading has completed!
+    if (!_isDraftLoaded) return;
 
     try {
-      final draftData = {
+      final draftData = <String, dynamic>{
         'current_step': _currentStep,
         'courses': _courses.map((c) => c.toDraftMap()).toList(),
         'stages': _stages.map((s) => s.toDraftMap()).toList(),
@@ -270,7 +335,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       } catch (e) {
         debugPrint('Local draft save error: $e');
       }
-      
+
       // Inject FieldValue for Firestore writes
       draftData['updated_at'] = FieldValue.serverTimestamp();
 
@@ -298,8 +363,21 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     }
   }
 
-  Future<void> saveDraft() async {
-    await _saveDraftToFirestore();
+  Future<bool> saveDraft() async {
+    _isSavingDraft = true;
+    _errorMessage = null;
+    _safeNotify();
+    try {
+      await _saveDraftToFirestore();
+      _successMessage = 'Draft saved successfully.';
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to save draft: $e';
+      return false;
+    } finally {
+      _isSavingDraft = false;
+      _safeNotify();
+    }
   }
 
   // --- 3. COURSE ACTIONS ---
@@ -333,12 +411,26 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         duration: duration,
       ));
     } else {
-      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Pre-University', sequence: 1, duration: '2 years'));
-      _stages.add(StageModel(id: 'stage_${const Uuid().v4().substring(0, 8)}', institutionId: institutionId, courseId: newCourse.id, name: 'Undergraduate', sequence: 2, duration: '4 years'));
+      _stages.add(StageModel(
+        id: 'stage_${const Uuid().v4().substring(0, 8)}',
+        institutionId: institutionId,
+        courseId: newCourse.id,
+        name: 'Pre-University',
+        sequence: 1,
+        duration: '2 years',
+      ));
+      _stages.add(StageModel(
+        id: 'stage_${const Uuid().v4().substring(0, 8)}',
+        institutionId: institutionId,
+        courseId: newCourse.id,
+        name: 'Undergraduate',
+        sequence: 2,
+        duration: '4 years',
+      ));
     }
 
     _selectedNodeId = newCourse.id;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
@@ -351,7 +443,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         description: description,
         type: type,
       );
-      notifyListeners();
+      _safeNotify();
       _saveDraftToFirestore();
     }
   }
@@ -371,7 +463,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       duration: duration,
     );
     _stages.add(newStage);
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
@@ -384,7 +476,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         duration: duration,
         hasAcademicUnits: hasAcademicUnits,
       );
-      notifyListeners();
+      _safeNotify();
       _saveDraftToFirestore();
     }
   }
@@ -395,11 +487,14 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       _stages[index] = _stages[index].copyWith(hasAcademicUnits: hasUnits);
       if (!hasUnits) {
         final deptsToRemove = _departments.where((d) => d.stageId == stageId).map((d) => d.id).toList();
-        for (var deptId in deptsToRemove) {
+        for (final deptId in deptsToRemove) {
           removeDepartment(deptId);
         }
+        _hods.putIfAbsent(stageId, () => LocalHodDraft(departmentId: stageId));
+      } else {
+        _hods.remove(stageId);
       }
-      notifyListeners();
+      _safeNotify();
       _saveDraftToFirestore();
     }
   }
@@ -427,24 +522,26 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
   void removeStage(String stageId) {
     final deptsToRemove = _departments.where((d) => d.stageId == stageId).map((d) => d.id).toList();
-    for (var deptId in deptsToRemove) {
+    for (final deptId in deptsToRemove) {
       removeDepartment(deptId);
     }
+    _sections.removeWhere((s) => s.stageId == stageId);
+    _hods.remove(stageId);
     _stages.removeWhere((s) => s.id == stageId);
     if (_selectedNodeId == stageId) _selectedNodeId = null;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
   void removeCourse(String courseId) {
     final stagesToRemove = _stages.where((s) => s.courseId == courseId).map((s) => s.id).toList();
-    for (var stageId in stagesToRemove) {
+    for (final stageId in stagesToRemove) {
       removeStage(stageId);
     }
 
     _courses.removeWhere((c) => c.id == courseId);
     if (_selectedNodeId == courseId) _selectedNodeId = null;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
@@ -490,7 +587,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _departments.add(newDept);
     _hods[newDept.id] = LocalHodDraft(departmentId: newDept.id);
     _selectedNodeId = newDept.id;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
@@ -502,7 +599,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         code: code?.toUpperCase(),
         description: description,
       );
-      notifyListeners();
+      _safeNotify();
       _saveDraftToFirestore();
     }
   }
@@ -512,7 +609,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _hods.remove(departmentId);
     _departments.removeWhere((d) => d.id == departmentId);
     if (_selectedNodeId == departmentId) _selectedNodeId = null;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
@@ -546,19 +643,20 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     _sections.add(newSec);
     _selectedNodeId = newSec.id;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
   void removeSection(String sectionId) {
     _sections.removeWhere((s) => s.id == sectionId);
     if (_selectedNodeId == sectionId) _selectedNodeId = null;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
   // --- 6. HOD DETAILS ACTIONS ---
-  void updateHodDetails(String departmentId, {
+  void updateHodDetails(
+    String departmentId, {
     String? fullName,
     String? email,
     String? phoneNumber,
@@ -568,12 +666,20 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
   }) {
     final hod = _hods.putIfAbsent(departmentId, () => LocalHodDraft(departmentId: departmentId));
     if (fullName != null) hod.fullName = fullName.trim();
-    if (email != null) hod.email = email.trim().toLowerCase();
+    if (email != null) {
+      final cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail != hod.email) {
+        hod.email = cleanEmail;
+        // Reset invitation status if email changed so a fresh invite can be dispatched
+        hod.invitationId = null;
+        hod.invitationStatus = 'not_generated';
+      }
+    }
     if (phoneNumber != null) hod.phoneNumber = phoneNumber.trim();
     if (employeeId != null) hod.employeeId = employeeId.trim();
     if (designation != null) hod.designation = designation;
     if (employmentType != null) hod.employmentType = employmentType;
-    notifyListeners();
+    _safeNotify();
     _saveDraftToFirestore();
   }
 
@@ -586,16 +692,16 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
     if (hod == null || hod.fullName.isEmpty || hod.email.isEmpty) {
       _errorMessage = 'Please enter full name and official email first.';
-      notifyListeners();
+      _safeNotify();
       return;
     }
 
     _loadingUnitId = unitId;
     _errorMessage = null;
-    notifyListeners();
+    _successMessage = null;
+    _safeNotify();
 
     try {
-      // Determine if this is a Department or a Stage Coordinator
       String courseId = '';
       String departmentId = '';
       String stageId = '';
@@ -610,16 +716,13 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         if (stage != null) {
           courseId = stage.courseId;
           stageId = stage.id;
-          // For direct stage coordinators, departmentId is empty
           departmentId = '';
         } else {
           throw Exception('Academic unit or stage not found.');
         }
       }
 
-      // In the database architecture, departmentId is nullable/optional.
-      // If it's a stage coordinator, pass empty string to the backend function.
-      await _repository.inviteHod(
+      final result = await _repository.inviteHod(
         institutionId: institutionId,
         courseId: courseId,
         departmentId: departmentId,
@@ -630,15 +733,20 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
         stageId: stageId,
       );
 
+      hod.invitationId = result['invitationId'] as String?;
       hod.invitationStatus = 'pending';
+      final emailSent = result['emailSent'] as bool? ?? true;
+
       _saveDraftToFirestore();
-      _successMessage = 'Invitation generated and email dispatched to ${hod.email}.';
+      _successMessage = emailSent
+          ? 'Invitation generated and email dispatched to ${hod.email}.'
+          : 'Invitation saved for ${hod.email}, but email delivery could not be verified.';
     } catch (e) {
       hod.invitationStatus = 'failed';
       _errorMessage = 'Failed to generate invitation: $e';
     } finally {
       _loadingUnitId = null;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -647,46 +755,56 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
     _loadingUnitId = courseId;
     _errorMessage = null;
     _successMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     int successCount = 0;
+    int skippedCount = 0;
     int failCount = 0;
 
     try {
       final courseStages = _stages.where((s) => s.courseId == courseId).toList();
-      
-      for (var stage in courseStages) {
+
+      for (final stage in courseStages) {
         final stageDepts = _departments.where((d) => d.stageId == stage.id).toList();
 
         // Direct Stage Coordinators
         if (!stage.hasAcademicUnits || stageDepts.isEmpty) {
           final hod = _hods[stage.id];
           if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+            if (hod.invitationStatus == 'pending' && (hod.invitationId?.isNotEmpty ?? false)) {
+              skippedCount++;
+              continue;
+            }
             try {
-              await _repository.inviteHod(
+              final result = await _repository.inviteHod(
                 institutionId: institutionId,
                 courseId: courseId,
-                departmentId: '', // Empty for stage coordinators
+                departmentId: '',
                 fullName: hod.fullName,
                 email: hod.email,
                 designation: hod.designation,
                 employmentType: hod.employmentType,
                 stageId: stage.id,
               );
+              hod.invitationId = result['invitationId'] as String?;
               hod.invitationStatus = 'pending';
               successCount++;
-            } catch (e) {
+            } catch (_) {
               hod.invitationStatus = 'failed';
               failCount++;
             }
           }
         } else {
           // Department HODs
-          for (var dept in stageDepts) {
+          for (final dept in stageDepts) {
             final hod = _hods[dept.id];
             if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+              if (hod.invitationStatus == 'pending' && (hod.invitationId?.isNotEmpty ?? false)) {
+                skippedCount++;
+                continue;
+              }
               try {
-                await _repository.inviteHod(
+                final result = await _repository.inviteHod(
                   institutionId: institutionId,
                   courseId: courseId,
                   departmentId: dept.id,
@@ -696,9 +814,10 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
                   employmentType: hod.employmentType,
                   stageId: dept.stageId,
                 );
+                hod.invitationId = result['invitationId'] as String?;
                 hod.invitationStatus = 'pending';
                 successCount++;
-              } catch (e) {
+              } catch (_) {
                 hod.invitationStatus = 'failed';
                 failCount++;
               }
@@ -709,9 +828,15 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
 
       _saveDraftToFirestore();
       if (successCount > 0) {
-        _successMessage = 'Successfully generated $successCount invitation(s).${failCount > 0 ? ' ($failCount failed)' : ''}';
+        final extra = <String>[];
+        if (skippedCount > 0) extra.add('$skippedCount already sent');
+        if (failCount > 0) extra.add('$failCount failed');
+        final suffix = extra.isEmpty ? '' : ' (${extra.join(', ')})';
+        _successMessage = 'Successfully generated $successCount invitation(s)$suffix.';
       } else if (failCount > 0) {
         _errorMessage = 'Failed to generate invitations. Please try again.';
+      } else if (skippedCount > 0) {
+        _successMessage = 'All $skippedCount valid leader(s) for this program already have active invitations.';
       } else {
         _successMessage = 'No new valid coordinators found to invite for this program.';
       }
@@ -719,120 +844,127 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       _errorMessage = 'Failed to run bulk generation: $e';
     } finally {
       _loadingUnitId = null;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
-  // --- 9. SAVE COMPLETE CAMPUS STRUCTURE ---
+  // --- 9. ATOMIC SAVE COMPLETE CAMPUS STRUCTURE ---
   Future<void> saveFinalCampusStructure() async {
     if (_courses.isEmpty) {
       _errorMessage = 'Hierarchy must contain at least one Academic Program.';
-      notifyListeners();
+      _safeNotify();
+      return;
+    }
+    if (_stages.isEmpty) {
+      _errorMessage = 'Hierarchy must contain at least one Program Stage.';
+      _safeNotify();
       return;
     }
 
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _successMessage = null;
+    _safeNotify();
 
     try {
-      final Map<String, String> courseIdMap = {};
+      final coursesPayload = _courses.map((c) => <String, dynamic>{
+            'id': c.id,
+            'name': c.name,
+            'code': c.code,
+            'description': c.description,
+            'type': c.type,
+          }).toList();
 
-      // 1. Create courses in Cloud Firestore
-      for (var course in _courses) {
-        final newCourseId = await _repository.createCourse(
-          institutionId: institutionId,
-          name: course.name,
-          code: course.code,
-          description: course.description,
-          type: course.type,
-        );
-        courseIdMap[course.id] = newCourseId;
-      }
+      final stagesPayload = _stages.map((s) => <String, dynamic>{
+            'id': s.id,
+            'courseId': s.courseId,
+            'name': s.name,
+            'sequence': s.sequence,
+            'duration': s.duration,
+            'hasAcademicUnits': s.hasAcademicUnits,
+          }).toList();
 
-      final Map<String, String> stageIdMap = {};
+      final departmentsPayload = _departments.map((d) => <String, dynamic>{
+            'id': d.id,
+            'courseId': d.courseId,
+            'stageId': d.stageId,
+            'name': d.name,
+            'code': d.code,
+            'description': d.description,
+            'unitType': 'Department',
+          }).toList();
 
-      // 2. Create stages in Cloud Firestore
-      for (var stage in _stages) {
-        final mappedCourseId = courseIdMap[stage.courseId] ?? stage.courseId;
-        final newStageId = await _repository.createStage(
-          institutionId: institutionId,
-          courseId: mappedCourseId,
-          name: stage.name,
-          sequence: stage.sequence,
-          duration: stage.duration,
-        );
-        stageIdMap[stage.id] = newStageId;
-      }
+      final sectionsPayload = _sections.map((sec) => <String, dynamic>{
+            'id': sec.id,
+            'courseId': sec.courseId,
+            'stageId': sec.stageId,
+            'departmentId': sec.departmentId,
+            'name': sec.name,
+            'code': sec.code,
+            'academicYear': sec.academicYear,
+            'stageStudyYear': sec.stageStudyYear,
+            'programStudyYear': sec.programStudyYear,
+            'semester': sec.semester,
+          }).toList();
 
-      final Map<String, String> deptIdMap = {};
+      // Build unified leadership payload supporting BOTH Department HODs & Direct Stage Coordinators
+      final hodsPayload = <JsonMap>[];
 
-      // 3. Create departments with mapped course & stage IDs
-      for (var dept in _departments) {
-        final mappedCourseId = courseIdMap[dept.courseId] ?? dept.courseId;
-        final mappedStageId = stageIdMap[dept.stageId] ?? dept.stageId;
-        final newDeptId = await _repository.createDepartment(
-          institutionId: institutionId,
-          courseId: mappedCourseId,
-          stageId: mappedStageId,
-          name: dept.name,
-          code: dept.code,
-          description: dept.description,
-        );
-        deptIdMap[dept.id] = newDeptId;
-      }
-
-      // 4. Create sections with mapped course, stage, and department IDs
-      for (var sec in _sections) {
-        final mappedCourseId = courseIdMap[sec.courseId] ?? sec.courseId;
-        final mappedStageId = stageIdMap[sec.stageId] ?? sec.stageId;
-        final mappedDeptId = deptIdMap[sec.departmentId] ?? sec.departmentId;
-        await _repository.createSection(
-          institutionId: institutionId,
-          courseId: mappedCourseId,
-          stageId: mappedStageId,
-          departmentId: mappedDeptId,
-          name: sec.name,
-          code: sec.code,
-          academicYear: sec.academicYear,
-          stageStudyYear: sec.stageStudyYear,
-          programStudyYear: sec.programStudyYear,
-          semester: sec.semester,
-        );
-      }
-
-      // 5. Invite HODs with mapped course and department IDs
-      for (var entry in _hods.entries) {
-        final localDeptId = entry.key;
-        final hod = entry.value;
-        if (hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
-          final mappedDeptId = deptIdMap[localDeptId] ?? localDeptId;
-          final dept = _departments.firstWhere((d) => d.id == localDeptId, orElse: () => throw Exception('Department not found'));
-          final mappedCourseId = courseIdMap[dept.courseId] ?? dept.courseId;
-
-          await _repository.inviteHod(
-            institutionId: institutionId,
-            courseId: mappedCourseId,
-            departmentId: mappedDeptId,
-            fullName: hod.fullName,
-            email: hod.email,
-            designation: hod.designation,
-            employmentType: hod.employmentType,
-          );
+      for (final dept in _departments) {
+        final hod = _hods[dept.id];
+        if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+          hodsPayload.add({
+            'localUnitId': dept.id,
+            'isStageCoordinator': false,
+            'courseId': dept.courseId,
+            'stageId': dept.stageId,
+            'departmentId': dept.id,
+            'fullName': hod.fullName,
+            'email': hod.email,
+            'designation': hod.designation,
+            'employmentType': hod.employmentType,
+            'existingInvitationId': hod.invitationId ?? '',
+          });
         }
       }
 
-      // 6. Mark setup complete on root college document
-      await _firestore.collection('colleges').doc(institutionId).set({
-        'setup_completed': true,
-        'status': 'ACTIVE',
-        'updated_at': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      for (final stage in directCoordinatorStages) {
+        final hod = _hods[stage.id];
+        if (hod != null && hod.fullName.isNotEmpty && hod.email.isNotEmpty) {
+          hodsPayload.add({
+            'localUnitId': stage.id,
+            'isStageCoordinator': true,
+            'courseId': stage.courseId,
+            'stageId': stage.id,
+            'departmentId': '',
+            'fullName': hod.fullName,
+            'email': hod.email,
+            'designation': hod.designation,
+            'employmentType': hod.employmentType,
+            'existingInvitationId': hod.invitationId ?? '',
+          });
+        }
+      }
 
-      // 7. Clear drafts locally and on Firestore
-      await _firestore.collection('colleges').doc(institutionId).collection('config').doc('hierarchy_draft').delete().catchError((_) {});
+      // Single atomic server-side Cloud Function call (replaces 40-50 sequential calls)
+      await _repository.finalizeCampusHierarchy(
+        institutionId: institutionId,
+        courses: coursesPayload,
+        stages: stagesPayload,
+        departments: departmentsPayload,
+        sections: sectionsPayload,
+        hods: hodsPayload,
+      );
+
+      // Clear local & user Firestore drafts (college draft already deleted atomically on server)
       if (userId.isNotEmpty) {
-        await _firestore.collection('users').doc(userId).collection('drafts').doc('hierarchy_draft').delete().catchError((_) {});
+        await _firestore
+            .collection('users')
+            .doc(userId)
+            .collection('drafts')
+            .doc('hierarchy_draft')
+            .delete()
+            .catchError((_) {});
       }
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -847,7 +979,7 @@ class CampusHierarchyDesignerController extends ChangeNotifier {
       _errorMessage = 'Failed to finalize structure: $e';
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 }

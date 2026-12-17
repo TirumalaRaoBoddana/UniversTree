@@ -1,11 +1,21 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../models/course_model.dart';
+import '../models/stage_model.dart';
 import '../models/department_model.dart';
 import '../models/section_model.dart';
 import '../models/faculty_profile_model.dart';
 import '../models/subject_model.dart';
 import '../models/teaching_assignment_model.dart';
+
+typedef JsonMap = Map<String, dynamic>;
+typedef CourseList = List<CourseModel>;
+typedef StageList = List<StageModel>;
+typedef DepartmentList = List<DepartmentModel>;
+typedef SectionList = List<SectionModel>;
+typedef FacultyProfileList = List<FacultyProfileModel>;
+typedef SubjectList = List<SubjectModel>;
+typedef TeachingAssignmentList = List<TeachingAssignmentModel>;
 
 abstract class HierarchyManagementRepository {
   Future<String> createCourse({
@@ -16,7 +26,7 @@ abstract class HierarchyManagementRepository {
     String type = 'Independent',
   });
 
-  Future<List<CourseModel>> getCourses(String institutionId);
+  Future<CourseList> getCourses(String institutionId);
 
   Future<String> createStage({
     required String institutionId,
@@ -24,7 +34,10 @@ abstract class HierarchyManagementRepository {
     required String name,
     int sequence = 1,
     String duration = '',
+    bool hasAcademicUnits = true,
   });
+
+  Future<StageList> getStages(String institutionId, {String? courseId});
 
   Future<String> createDepartment({
     required String institutionId,
@@ -36,7 +49,7 @@ abstract class HierarchyManagementRepository {
     String unitType = 'Department',
   });
 
-  Future<List<DepartmentModel>> getDepartments(String institutionId, {String? courseId});
+  Future<DepartmentList> getDepartments(String institutionId, {String? courseId});
 
   Future<String> createSection({
     required String institutionId,
@@ -51,9 +64,9 @@ abstract class HierarchyManagementRepository {
     String semester = '1',
   });
 
-  Future<List<SectionModel>> getSections(String institutionId, {String? departmentId});
+  Future<SectionList> getSections(String institutionId, {String? departmentId});
 
-  Future<void> inviteHod({
+  Future<JsonMap> inviteHod({
     required String institutionId,
     required String courseId,
     required String departmentId,
@@ -63,6 +76,15 @@ abstract class HierarchyManagementRepository {
     required String designation,
     String employmentType = 'full_time',
     List<String> specializations = const [],
+  });
+
+  Future<JsonMap> finalizeCampusHierarchy({
+    required String institutionId,
+    required List<JsonMap> courses,
+    required List<JsonMap> stages,
+    required List<JsonMap> departments,
+    required List<JsonMap> sections,
+    required List<JsonMap> hods,
   });
 
   Future<void> replaceDepartmentHod({
@@ -84,7 +106,7 @@ abstract class HierarchyManagementRepository {
     List<String> specializations = const [],
   });
 
-  Future<List<FacultyProfileModel>> getFacultyProfiles(String institutionId, {String? departmentId});
+  Future<FacultyProfileList> getFacultyProfiles(String institutionId, {String? departmentId});
 
   Future<String> createSubject({
     required String institutionId,
@@ -97,7 +119,7 @@ abstract class HierarchyManagementRepository {
     String semester = '1',
   });
 
-  Future<List<SubjectModel>> getSubjects(String institutionId, {String? departmentId});
+  Future<SubjectList> getSubjects(String institutionId, {String? departmentId});
 
   Future<String> createTeachingAssignment({
     required String institutionId,
@@ -110,7 +132,11 @@ abstract class HierarchyManagementRepository {
     String semester = '1',
   });
 
-  Future<List<TeachingAssignmentModel>> getTeachingAssignments(String institutionId, {String? departmentId, String? facultyId});
+  Future<TeachingAssignmentList> getTeachingAssignments(
+    String institutionId, {
+    String? departmentId,
+    String? facultyId,
+  });
 
   Future<void> acceptInstitutionInvitation({
     required String invitationId,
@@ -149,7 +175,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
-  Future<List<CourseModel>> getCourses(String institutionId) async {
+  Future<CourseList> getCourses(String institutionId) async {
     final snapshot = await _firestore
         .collection('colleges')
         .doc(institutionId)
@@ -167,6 +193,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     required String name,
     int sequence = 1,
     String duration = '',
+    bool hasAcademicUnits = true,
   }) async {
     final callable = _functions.httpsCallable('createStage');
     final result = await callable.call({
@@ -175,8 +202,29 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
       'name': name,
       'sequence': sequence,
       'duration': duration,
+      'hasAcademicUnits': hasAcademicUnits,
     });
     return result.data['stageId'] as String;
+  }
+
+  @override
+  Future<StageList> getStages(String institutionId, {String? courseId}) async {
+    Query query = _firestore
+        .collection('colleges')
+        .doc(institutionId)
+        .collection('stages')
+        .where('status', isEqualTo: 'active');
+
+    if (courseId != null && courseId.isNotEmpty) {
+      query = query.where('course_id', isEqualTo: courseId);
+    }
+
+    final snapshot = await query.get();
+    final stages = snapshot.docs
+        .map((doc) => StageModel.fromMap(doc.data() as JsonMap, doc.id))
+        .toList();
+    stages.sort((a, b) => a.sequence.compareTo(b.sequence));
+    return stages;
   }
 
   @override
@@ -203,8 +251,8 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
-  Future<List<DepartmentModel>> getDepartments(String institutionId, {String? courseId}) async {
-    Query<Map<String, dynamic>> query = _firestore
+  Future<DepartmentList> getDepartments(String institutionId, {String? courseId}) async {
+    Query query = _firestore
         .collection('colleges')
         .doc(institutionId)
         .collection('departments')
@@ -215,7 +263,9 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     }
 
     final snapshot = await query.get();
-    return snapshot.docs.map((doc) => DepartmentModel.fromMap(doc.data(), doc.id)).toList();
+    return snapshot.docs
+        .map((doc) => DepartmentModel.fromMap(doc.data() as JsonMap, doc.id))
+        .toList();
   }
 
   @override
@@ -248,8 +298,8 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
-  Future<List<SectionModel>> getSections(String institutionId, {String? departmentId}) async {
-    Query<Map<String, dynamic>> query = _firestore
+  Future<SectionList> getSections(String institutionId, {String? departmentId}) async {
+    Query query = _firestore
         .collection('colleges')
         .doc(institutionId)
         .collection('sections')
@@ -260,11 +310,13 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     }
 
     final snapshot = await query.get();
-    return snapshot.docs.map((doc) => SectionModel.fromMap(doc.data(), doc.id)).toList();
+    return snapshot.docs
+        .map((doc) => SectionModel.fromMap(doc.data() as JsonMap, doc.id))
+        .toList();
   }
 
   @override
-  Future<void> inviteHod({
+  Future<JsonMap> inviteHod({
     required String institutionId,
     required String courseId,
     required String departmentId,
@@ -276,7 +328,7 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     List<String> specializations = const [],
   }) async {
     final callable = _functions.httpsCallable('inviteHod');
-    await callable.call({
+    final result = await callable.call({
       'institutionId': institutionId,
       'courseId': courseId,
       'departmentId': departmentId,
@@ -287,6 +339,31 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
       'employmentType': employmentType,
       'specializations': specializations,
     });
+    return JsonMap.from(result.data as Map? ?? {});
+  }
+
+  @override
+  Future<JsonMap> finalizeCampusHierarchy({
+    required String institutionId,
+    required List<JsonMap> courses,
+    required List<JsonMap> stages,
+    required List<JsonMap> departments,
+    required List<JsonMap> sections,
+    required List<JsonMap> hods,
+  }) async {
+    final callable = _functions.httpsCallable(
+      'finalizeCampusHierarchy',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+    );
+    final result = await callable.call({
+      'institutionId': institutionId,
+      'courses': courses,
+      'stages': stages,
+      'departments': departments,
+      'sections': sections,
+      'hods': hods,
+    });
+    return JsonMap.from(result.data as Map? ?? {});
   }
 
   @override
@@ -332,8 +409,8 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
-  Future<List<FacultyProfileModel>> getFacultyProfiles(String institutionId, {String? departmentId}) async {
-    Query<Map<String, dynamic>> query = _firestore
+  Future<FacultyProfileList> getFacultyProfiles(String institutionId, {String? departmentId}) async {
+    Query query = _firestore
         .collection('colleges')
         .doc(institutionId)
         .collection('faculty_profiles')
@@ -344,7 +421,9 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     }
 
     final snapshot = await query.get();
-    return snapshot.docs.map((doc) => FacultyProfileModel.fromMap(doc.data(), doc.id)).toList();
+    return snapshot.docs
+        .map((doc) => FacultyProfileModel.fromMap(doc.data() as JsonMap, doc.id))
+        .toList();
   }
 
   @override
@@ -373,8 +452,8 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
-  Future<List<SubjectModel>> getSubjects(String institutionId, {String? departmentId}) async {
-    Query<Map<String, dynamic>> query = _firestore
+  Future<SubjectList> getSubjects(String institutionId, {String? departmentId}) async {
+    Query query = _firestore
         .collection('colleges')
         .doc(institutionId)
         .collection('subjects')
@@ -385,7 +464,9 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     }
 
     final snapshot = await query.get();
-    return snapshot.docs.map((doc) => SubjectModel.fromMap(doc.data(), doc.id)).toList();
+    return snapshot.docs
+        .map((doc) => SubjectModel.fromMap(doc.data() as JsonMap, doc.id))
+        .toList();
   }
 
   @override
@@ -414,8 +495,12 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
   }
 
   @override
-  Future<List<TeachingAssignmentModel>> getTeachingAssignments(String institutionId, {String? departmentId, String? facultyId}) async {
-    Query<Map<String, dynamic>> query = _firestore
+  Future<TeachingAssignmentList> getTeachingAssignments(
+    String institutionId, {
+    String? departmentId,
+    String? facultyId,
+  }) async {
+    Query query = _firestore
         .collection('colleges')
         .doc(institutionId)
         .collection('teaching_assignments')
@@ -429,7 +514,9 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     }
 
     final snapshot = await query.get();
-    return snapshot.docs.map((doc) => TeachingAssignmentModel.fromMap(doc.data(), doc.id)).toList();
+    return snapshot.docs
+        .map((doc) => TeachingAssignmentModel.fromMap(doc.data() as JsonMap, doc.id))
+        .toList();
   }
 
   @override

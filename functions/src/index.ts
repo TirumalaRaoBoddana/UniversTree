@@ -106,7 +106,7 @@ export const createCourse = onCall(async (request) => {
 // ============================================================================
 
 export const createStage = onCall(async (request) => {
-    const { institutionId, courseId, name, sequence, duration } = request.data || {};
+    const { institutionId, courseId, name, sequence, duration, hasAcademicUnits } = request.data || {};
     if (!institutionId || !courseId || !name) {
         throw new HttpsError('invalid-argument', 'Institution ID, Course ID, and Name are required.');
     }
@@ -120,7 +120,7 @@ export const createStage = onCall(async (request) => {
         name: name.trim(),
         sequence: sequence || 1,
         duration: duration || '',
-        has_academic_units: true,
+        has_academic_units: hasAcademicUnits !== false,
         status: 'active',
         created_at: FieldValue.serverTimestamp(),
         updated_at: FieldValue.serverTimestamp(),
@@ -260,9 +260,10 @@ async function doInviteHod(
         expires_at: admin.firestore.Timestamp.fromDate(expiresAt),
     });
 
-    // Send leadership invitation email
+    // Send leadership invitation email with verified sender fallback and delivery status
+    let emailSent = false;
     try {
-        const smtpEmail = process.env.SMTP_FROM_EMAIL;
+        const smtpEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.SMTP_USERNAME || '';
         const transporter = getTransporter();
         const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${invitationId}&token=${rawToken}`;
 
@@ -277,11 +278,12 @@ async function doInviteHod(
                 <p><a href="${activationUrl}" style="background-color: #0d6efd; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Activate Account & Set Password</a></p>
               </div>`,
         });
+        emailSent = true;
     } catch (mailErr) {
         console.error('Failed to send leadership invitation email:', mailErr);
     }
 
-    return { success: true, invitationId };
+    return { success: true, invitationId, emailSent };
 }
 
 export const inviteHod = onCall(async (request) => {
@@ -1141,4 +1143,335 @@ export const acceptFacultyInvitation = onCall(async (request) => {
     const { invitationId, token, password } = request.data || {};
     if (!invitationId || !token || !password) throw new HttpsError('invalid-argument', 'Invitation ID, Token, and Password are required.');
     return { success: true };
+});
+// ============================================================================
+// 5B. ATOMIC CAMPUS HIERARCHY FINALIZATION (COURSES, STAGES, DEPTS, SECTIONS, HODS)
+// ============================================================================
+
+async function commitBatchOps(
+    ops: Array<(batch: FirebaseFirestore.WriteBatch) => void>
+) {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+        const batch = db.batch();
+        const slice = ops.slice(i, i + CHUNK_SIZE);
+        for (const op of slice) {
+            op(batch);
+        }
+        await batch.commit();
+    }
+}
+
+export const finalizeCampusHierarchy = onCall(async (request) => {
+    const {
+        institutionId,
+        courses = [],
+        stages = [],
+        departments = [],
+        sections = [],
+        hods = [],
+    } = request.data || {};
+
+    if (!institutionId || typeof institutionId !== 'string') {
+        throw new HttpsError('invalid-argument', 'Institution ID is required.');
+    }
+    if (!Array.isArray(courses) || courses.length === 0) {
+        throw new HttpsError('invalid-argument', 'At least one academic program is required.');
+    }
+    if (!Array.isArray(stages) || stages.length === 0) {
+        throw new HttpsError('invalid-argument', 'At least one program stage is required.');
+    }
+
+    await verifyCollegeAdmin(request, institutionId);
+
+    const collegeRef = db.collection('colleges').doc(institutionId);
+    const ops: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
+
+    const courseIdMap: Record<string, string> = {};
+    const stageIdMap: Record<string, string> = {};
+    const deptIdMap: Record<string, string> = {};
+
+    // 1. Courses
+    for (const course of courses) {
+        const localId = String(course.id || '').trim();
+        const name = String(course.name || '').trim();
+        const code = String(course.code || '').trim().toUpperCase();
+        if (!name || !code) continue;
+
+        const ref = collegeRef.collection('courses').doc();
+        if (localId) courseIdMap[localId] = ref.id;
+
+        ops.push((batch) => {
+            batch.set(ref, {
+                id: ref.id,
+                institution_id: institutionId,
+                name,
+                code,
+                description: String(course.description || '').trim(),
+                type: String(course.type || 'Independent'),
+                status: 'active',
+                created_at: FieldValue.serverTimestamp(),
+                updated_at: FieldValue.serverTimestamp(),
+            });
+        });
+    }
+
+    // 2. Stages (preserving has_academic_units)
+    for (const stage of stages) {
+        const localId = String(stage.id || '').trim();
+        const localCourseId = String(stage.courseId || stage.course_id || '').trim();
+        const mappedCourseId = courseIdMap[localCourseId] || localCourseId;
+        const name = String(stage.name || '').trim();
+        if (!mappedCourseId || !name) continue;
+
+        const ref = collegeRef.collection('stages').doc();
+        if (localId) stageIdMap[localId] = ref.id;
+
+        const hasAcademicUnits =
+            stage.hasAcademicUnits !== undefined
+                ? Boolean(stage.hasAcademicUnits)
+                : stage.has_academic_units !== undefined
+                    ? Boolean(stage.has_academic_units)
+                    : true;
+
+        ops.push((batch) => {
+            batch.set(ref, {
+                id: ref.id,
+                institution_id: institutionId,
+                course_id: mappedCourseId,
+                name,
+                sequence: Number(stage.sequence || 1),
+                duration: String(stage.duration || '').trim(),
+                has_academic_units: hasAcademicUnits,
+                status: 'active',
+                created_at: FieldValue.serverTimestamp(),
+                updated_at: FieldValue.serverTimestamp(),
+            });
+        });
+    }
+
+    // 3. Departments / Academic Units
+    for (const dept of Array.isArray(departments) ? departments : []) {
+        const localId = String(dept.id || '').trim();
+        const localCourseId = String(dept.courseId || dept.course_id || '').trim();
+        const localStageId = String(dept.stageId || dept.stage_id || '').trim();
+        const mappedCourseId = courseIdMap[localCourseId] || localCourseId;
+        const mappedStageId = stageIdMap[localStageId] || localStageId;
+        const name = String(dept.name || '').trim();
+        const code = String(dept.code || '').trim().toUpperCase();
+        if (!mappedCourseId || !name || !code) continue;
+
+        const ref = collegeRef.collection('departments').doc();
+        if (localId) deptIdMap[localId] = ref.id;
+
+        ops.push((batch) => {
+            batch.set(ref, {
+                id: ref.id,
+                institution_id: institutionId,
+                course_id: mappedCourseId,
+                stage_id: mappedStageId,
+                name,
+                code,
+                unit_type: String(dept.unitType || dept.unit_type || 'Department'),
+                description: String(dept.description || '').trim(),
+                status: 'active',
+                created_at: FieldValue.serverTimestamp(),
+                updated_at: FieldValue.serverTimestamp(),
+            });
+        });
+    }
+
+    // 4. Sections
+    for (const sec of Array.isArray(sections) ? sections : []) {
+        const localCourseId = String(sec.courseId || sec.course_id || '').trim();
+        const localStageId = String(sec.stageId || sec.stage_id || '').trim();
+        const localDeptId = String(sec.departmentId || sec.department_id || '').trim();
+        const mappedCourseId = courseIdMap[localCourseId] || localCourseId;
+        const mappedStageId = stageIdMap[localStageId] || localStageId;
+        const mappedDeptId = localDeptId ? (deptIdMap[localDeptId] || localDeptId) : '';
+        const name = String(sec.name || '').trim();
+        const code = String(sec.code || '').trim().toUpperCase();
+        if (!mappedCourseId || !name || !code) continue;
+
+        const ref = collegeRef.collection('sections').doc();
+        ops.push((batch) => {
+            batch.set(ref, {
+                id: ref.id,
+                institution_id: institutionId,
+                course_id: mappedCourseId,
+                stage_id: mappedStageId,
+                department_id: mappedDeptId,
+                name,
+                code,
+                academic_year: String(sec.academicYear || sec.academic_year || '2026-2027'),
+                stage_study_year: Number(sec.stageStudyYear || sec.stage_study_year || 1),
+                program_study_year: Number(sec.programStudyYear || sec.program_study_year || 1),
+                semester: String(sec.semester || '1'),
+                capacity: Number(sec.capacity || 60),
+                status: 'active',
+                created_at: FieldValue.serverTimestamp(),
+                updated_at: FieldValue.serverTimestamp(),
+            });
+        });
+    }
+
+    // 5. Reconcile existing Step-6 invitations or create new HOD / Stage Coordinator invitations
+    interface PendingEmail {
+        email: string;
+        fullName: string;
+        designation: string;
+        isHod: boolean;
+        invitationId: string;
+        rawToken: string;
+    }
+    const emailsToSend: PendingEmail[] = [];
+    let invitationsReconciled = 0;
+    let invitationsCreated = 0;
+
+    for (const hod of Array.isArray(hods) ? hods : []) {
+        const fullName = String(hod.fullName || '').trim();
+        const cleanEmail = String(hod.email || '').trim().toLowerCase();
+        if (!fullName || !cleanEmail) continue;
+
+        const isStageCoordinator = Boolean(hod.isStageCoordinator);
+        const localCourseId = String(hod.courseId || '').trim();
+        const localStageId = String(hod.stageId || '').trim();
+        const localDeptId = String(hod.departmentId || '').trim();
+
+        const mappedCourseId = courseIdMap[localCourseId] || localCourseId;
+        const mappedStageId = stageIdMap[localStageId] || localStageId;
+        const mappedDeptId = isStageCoordinator ? '' : (localDeptId ? (deptIdMap[localDeptId] || localDeptId) : '');
+        const designation = String(hod.designation || 'Professor').trim();
+        const employmentType = String(hod.employmentType || 'full_time').trim();
+        const existingInvitationId = String(hod.existingInvitationId || '').trim();
+
+        if (!mappedCourseId || (!mappedDeptId && !mappedStageId)) continue;
+
+        let reconciled = false;
+        if (existingInvitationId) {
+            const existingRef = collegeRef.collection('faculty_invitations').doc(existingInvitationId);
+            const existingSnap = await existingRef.get();
+            if (existingSnap.exists) {
+                ops.push((batch) => {
+                    batch.set(existingRef, {
+                        course_id: mappedCourseId,
+                        stage_id: mappedStageId,
+                        department_id: mappedDeptId,
+                        role: mappedDeptId ? 'hod' : 'stage_coordinator',
+                        full_name: fullName,
+                        email: cleanEmail,
+                        designation,
+                        employment_type: employmentType,
+                        updated_at: FieldValue.serverTimestamp(),
+                    }, { merge: true });
+                });
+                reconciled = true;
+                invitationsReconciled++;
+            }
+        }
+
+        if (!reconciled) {
+            const rawToken = crypto.randomBytes(32).toString('hex');
+            const hashedToken = hashToken(rawToken);
+            const invRef = collegeRef.collection('faculty_invitations').doc();
+            const expiresAt = new Date();
+            expiresAt.setDate(expiresAt.getDate() + 7);
+
+            ops.push((batch) => {
+                batch.set(invRef, {
+                    id: invRef.id,
+                    institution_id: institutionId,
+                    course_id: mappedCourseId,
+                    stage_id: mappedStageId,
+                    department_id: mappedDeptId,
+                    full_name: fullName,
+                    email: cleanEmail,
+                    designation,
+                    employment_type: employmentType,
+                    specializations: [],
+                    role: mappedDeptId ? 'hod' : 'stage_coordinator',
+                    hashed_token: hashedToken,
+                    status: 'pending',
+                    invited_by_uid: request.auth?.uid || 'admin',
+                    created_at: FieldValue.serverTimestamp(),
+                    expires_at: admin.firestore.Timestamp.fromDate(expiresAt),
+                });
+            });
+
+            emailsToSend.push({
+                email: cleanEmail,
+                fullName,
+                designation,
+                isHod: Boolean(mappedDeptId),
+                invitationId: invRef.id,
+                rawToken,
+            });
+            invitationsCreated++;
+        }
+    }
+
+    // 6. Mark college workspace setup complete & remove server draft atomically
+    ops.push((batch) => {
+        batch.set(collegeRef, {
+            setup_completed: true,
+            status: 'ACTIVE',
+            updated_at: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        batch.delete(collegeRef.collection('config').doc('hierarchy_draft'));
+    });
+
+    await commitBatchOps(ops);
+
+    // 7. Dispatch emails only for newly created invitations (non-blocking on SMTP failure)
+    let emailsSent = 0;
+    let emailsFailed = 0;
+    if (emailsToSend.length > 0) {
+        try {
+            const smtpEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.SMTP_USERNAME || '';
+            const transporter = getTransporter();
+            const results = await Promise.allSettled(
+                emailsToSend.map((item) => {
+                    const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${item.invitationId}&token=${item.rawToken}`;
+                    return transporter.sendMail({
+                        from: `"Universtree Onboarding" <${smtpEmail}>`,
+                        to: item.email,
+                        subject: `Action Required: Leadership Invitation for ${item.fullName}`,
+                        html: `<div style="font-family: Arial, sans-serif; padding: 20px;">
+                            <h2>Welcome to Universtree Leadership</h2>
+                            <p>Hello <strong>${item.fullName}</strong>,</p>
+                            <p>You have been appointed as <strong>${item.designation}</strong> (${item.isHod ? 'HOD' : 'Stage Coordinator'}) at your institution.</p>
+                            <p><a href="${activationUrl}" style="background-color: #0d6efd; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Activate Account & Set Password</a></p>
+                          </div>`,
+                    });
+                })
+            );
+            for (const r of results) {
+                if (r.status === 'fulfilled') emailsSent++;
+                else {
+                    emailsFailed++;
+                    console.error('Failed to send leadership invitation email during finalize:', r.reason);
+                }
+            }
+        } catch (err) {
+            emailsFailed = emailsToSend.length;
+            console.error('SMTP transporter error during finalizeCampusHierarchy:', err);
+        }
+    }
+
+    return {
+        success: true,
+        counts: {
+            courses: Object.keys(courseIdMap).length || courses.length,
+            stages: Object.keys(stageIdMap).length || stages.length,
+            departments: Object.keys(deptIdMap).length,
+            sections: Array.isArray(sections) ? sections.length : 0,
+            invitationsReconciled,
+            invitationsCreated,
+            emailsSent,
+            emailsFailed,
+        },
+        courseIdMap,
+        stageIdMap,
+        deptIdMap,
+    };
 });
