@@ -40,7 +40,10 @@ async function verifyCollegeAdmin(request: any, institutionId: string) {
     }
 }
 
-// Transporter for verification and governance emails
+// Pooled transporter cached across warm invocations to avoid repeated TLS/SMTP handshakes
+let cachedTransporter: nodemailer.Transporter | null = null;
+let cachedTransporterKey = '';
+
 function getTransporter() {
     const host = process.env.SMTP_HOST || 'smtp.gmail.com';
     const port = parseInt(process.env.SMTP_PORT || '587', 10);
@@ -51,7 +54,14 @@ function getTransporter() {
         throw new HttpsError('failed-precondition', 'Email delivery service is not configured on the server.');
     }
 
-    return nodemailer.createTransport({
+    const key = `${host}:${port}:${user}`;
+    if (cachedTransporter && cachedTransporterKey === key) {
+        return cachedTransporter;
+    }
+
+    cachedTransporter = nodemailer.createTransport({
+        pool: true,
+        maxConnections: 3,
         host,
         port,
         secure: port === 465,
@@ -60,6 +70,8 @@ function getTransporter() {
             pass,
         },
     });
+    cachedTransporterKey = key;
+    return cachedTransporter;
 }
 
 // ============================================================================

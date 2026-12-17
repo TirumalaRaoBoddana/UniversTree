@@ -194,8 +194,12 @@ class CollegeRegistrationController extends ChangeNotifier {
     _setLoading(true);
     try {
       final currentUser = await _authService.ensureActiveSession();
-      final existingDraft = await _repository.getActiveRegistration();
-      final localOnboarding = await DraftService.loadDraft();
+      final initResults = await Future.wait<dynamic>([
+        _repository.getActiveRegistration(),
+        DraftService.loadDraft(),
+      ]);
+      final existingDraft = initResults[0] as CollegeRegistration?;
+      final localOnboarding = initResults[1] as Map<String, dynamic>?;
       final bool hasLocalOnboardingForUser = localOnboarding != null && localOnboarding['uid'] == currentUser.uid;
 
       if (existingDraft != null) {

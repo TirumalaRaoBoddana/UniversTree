@@ -1215,12 +1215,10 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: GoogleMap(
-              onMapCreated: controller.onMapCreated,
-              initialCameraPosition: CameraPosition(
-                target: LatLng(currentLat, currentLng),
-                zoom: 14.0,
-              ),
+            child: _DeferredCampusMap(
+              isDark: isDark,
+              initialLat: currentLat,
+              initialLng: currentLng,
               markers: controller.mapMarkers.isNotEmpty
                   ? controller.mapMarkers
                   : {
@@ -1231,9 +1229,7 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
                   const InfoWindow(title: 'Select campus above'),
                 ),
               },
-              myLocationEnabled: false,
-              myLocationButtonEnabled: false,
-              zoomControlsEnabled: true,
+              onMapCreated: controller.onMapCreated,
             ),
           ),
         ),
@@ -3246,6 +3242,62 @@ class _NavigationActionBar extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+class _DeferredCampusMap extends StatefulWidget {
+  final bool isDark;
+  final double initialLat;
+  final double initialLng;
+  final Set<Marker> markers;
+  final void Function(GoogleMapController) onMapCreated;
+
+  const _DeferredCampusMap({
+    required this.isDark,
+    required this.initialLat,
+    required this.initialLng,
+    required this.markers,
+    required this.onMapCreated,
+  });
+
+  @override
+  State<_DeferredCampusMap> createState() => _DeferredCampusMapState();
+}
+
+class _DeferredCampusMapState extends State<_DeferredCampusMap> {
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 180), () {
+      if (mounted) setState(() => _ready = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_ready) {
+      return Container(
+        color: widget.isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+        alignment: Alignment.center,
+        child: const SizedBox(
+          width: 24,
+          height: 24,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    return GoogleMap(
+      onMapCreated: widget.onMapCreated,
+      initialCameraPosition: CameraPosition(
+        target: LatLng(widget.initialLat, widget.initialLng),
+        zoom: 14.0,
+      ),
+      markers: widget.markers,
+      myLocationEnabled: false,
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: true,
     );
   }
 }

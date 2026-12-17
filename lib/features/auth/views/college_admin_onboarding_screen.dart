@@ -426,7 +426,7 @@ class _CollegeAdminOnboardingScreenState
     setState(() {
       _emailError = null;
       _bannerError = null;
-      _bannerInfo = null;
+      _bannerInfo = 'Sending verification code to $cleanEmail...';
       _emailResendCount = 0;
       _failedVerificationCount = 0;
       _isBusy = true;
@@ -789,13 +789,10 @@ class _CollegeAdminOnboardingScreenState
   }
 
   Future<void> _handlePhoneVerificationSuccess() async {
-    await _clearPersistedLockout();
+    unawaited(_clearPersistedLockout().catchError((_) {}));
     try {
       final user = fb.FirebaseAuth.instance.currentUser;
       if (user != null) {
-        await user.reload().timeout(const Duration(seconds: 2), onTimeout: () {});
-        await user.getIdToken(true).timeout(const Duration(seconds: 2), onTimeout: () => null);
-
         final verifiedEmail =
         (user.email ?? _emailController.text).trim().toLowerCase();
         final spacedPhone = _getSpacedPhoneForDraft();
@@ -808,6 +805,13 @@ class _CollegeAdminOnboardingScreenState
           'phoneVerified': true,
           'verifiedAt': DateTime.now().millisecondsSinceEpoch,
         });
+
+        // Refresh Auth metadata/token in background so route transition is instant
+        unawaited(
+          user.reload()
+              .then((_) => user.getIdToken(true))
+              .catchError((_) => null),
+        );
       }
     } catch (e) {
       debugPrint('[ONBOARDING SYNC ERROR] $e');

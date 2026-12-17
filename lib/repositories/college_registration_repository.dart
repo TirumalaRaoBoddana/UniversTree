@@ -128,22 +128,22 @@ class FirestoreCollegeRegistrationRepository
         requestId = _generateDeterministicRequestId(uid, version);
       }
 
-      final docRef =
-      _firestore.collection('college_registration_requests').doc(requestId);
-
-      // 4. Verify document does not belong to another user or already exist
-      final existingDoc = await docRef.get();
-      if (existingDoc.exists && existingDoc.data() != null) {
-        final data = existingDoc.data()!;
-        if (data['applicantUid'] == uid) {
-          final restored = CollegeRegistration.fromMap(data, existingDoc.id);
-          if (!restored.status.isTerminal) {
-            completer.complete(restored);
-            return restored;
+      // 4. Only check individual doc if a prior terminal registration existed
+      if (existingRegistration != null) {
+        final docRef =
+            _firestore.collection('college_registration_requests').doc(requestId);
+        final existingDoc = await docRef.get();
+        if (existingDoc.exists && existingDoc.data() != null) {
+          final data = existingDoc.data()!;
+          if (data['applicantUid'] == uid) {
+            final restored = CollegeRegistration.fromMap(data, existingDoc.id);
+            if (!restored.status.isTerminal) {
+              completer.complete(restored);
+              return restored;
+            }
+          } else {
+            requestId = '$requestId-${uid.substring(uid.length - 4).toUpperCase()}';
           }
-        } else {
-          // Collision safeguard: append UID suffix
-          requestId = '$requestId-${uid.substring(uid.length - 4).toUpperCase()}';
         }
       }
 
