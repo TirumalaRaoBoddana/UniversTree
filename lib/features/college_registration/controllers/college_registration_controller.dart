@@ -51,12 +51,13 @@ class CollegeRegistrationController extends ChangeNotifier {
   CollegeRegistration? _activeRegistration;
   bool _isPersistedInFirestore = false;
   bool _isSavingStep = false;
+  bool needsPhoneInput = false;
 
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
-  _registrationSubscription;
+  StreamSubscription<DocumentSnapshot>? _registrationSubscription;
   String? _listeningRequestId;
   String? _lastVerifiedDomain;
   Future<void> _backgroundPersistChain = Future.value();
+  int? _inFlightTransitionStep;
 
   bool _isLoading = true;
   bool isFinalSubmitting = false;
@@ -111,6 +112,9 @@ class CollegeRegistrationController extends ChangeNotifier {
     'live.com', 'proton.me'
   ];
 
+  final String? _initialPhoneNumber;
+  final String? _initialEmail;
+
   CollegeRegistrationController({
     CollegeRegistrationRepository? repository,
     EmailVerificationService? emailService,
@@ -118,12 +122,16 @@ class CollegeRegistrationController extends ChangeNotifier {
     RegistrationAuthService? authService,
     InstitutionLocationService? locationService,
     DocumentUploadService? uploadService,
+    String? initialPhoneNumber,
+    String? initialEmail,
   })  : _repository = repository ?? FirestoreCollegeRegistrationRepository(),
         _emailService = emailService ?? EmailVerificationService(),
         _phoneService = phoneService ?? PhoneVerificationService(),
         _authService = authService ?? RegistrationAuthService(),
         _locationService = locationService ?? InstitutionLocationService(),
-        _uploadService = uploadService ?? DocumentUploadService() {
+        _uploadService = uploadService ?? DocumentUploadService(),
+        _initialPhoneNumber = initialPhoneNumber,
+        _initialEmail = initialEmail {
     _initializeRegistration();
   }
 
@@ -202,29 +210,51 @@ class CollegeRegistrationController extends ChangeNotifier {
       final localOnboarding = initResults[1] as Map<String, dynamic>?;
       final bool hasLocalOnboardingForUser = localOnboarding != null && localOnboarding['uid'] == currentUser.uid;
 
+      String pickBestPhone(List<String?> candidates) {
+        for (final c in candidates) {
+          final trimmed = (c ?? '').trim();
+          final digits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+          if (digits.length >= 7) return trimmed;
+        }
+        return '';
+      }
+
+      final fallbackPhone = pickBestPhone([
+        _initialPhoneNumber,
+        currentUser.phoneNumber,
+        hasLocalOnboardingForUser ? localOnboarding['phoneNumber'] as String? : null,
+        _phoneService.verifiedPhone,
+      ]);
+
       if (existingDraft != null) {
         _activeRegistration = existingDraft;
         _isPersistedInFirestore = true;
         _restoreStateFromModel(existingDraft);
+        // Backfill phone number if an earlier draft saved only the country code
+        if (phoneController.text.replaceAll(RegExp(r'[^0-9]'), '').length < 7 &&
+            fallbackPhone.isNotEmpty) {
+          _populatePhoneControllers(fallbackPhone);
+          _phoneService.markPhonePreVerified(fallbackPhone);
+        }
+        needsPhoneInput = phoneController.text.replaceAll(RegExp(r'[^0-9]'), '').length < 7;
         _listenToActiveRegistration();
       } else {
         _isPersistedInFirestore = false;
         _currentStep = 0;
 
-        final authEmail = (currentUser.email ?? (hasLocalOnboardingForUser ? localOnboarding['email'] as String? : '') ?? '').trim().toLowerCase();
+        final authEmail = (_initialEmail ?? currentUser.email ?? (hasLocalOnboardingForUser ? localOnboarding['email'] as String? : '') ?? '').trim().toLowerCase();
 
-        String rawPhone = currentUser.phoneNumber ?? '';
-        if (rawPhone.isEmpty && hasLocalOnboardingForUser) {
-          rawPhone = (localOnboarding['phoneNumber'] as String? ?? '').trim();
-        }
+        final String rawPhone = fallbackPhone;
 
         final bool emailVerifiedState = authEmail.isNotEmpty &&
-            (currentUser.emailVerified ||
+            (!currentUser.isAnonymous ||
+                currentUser.emailVerified ||
                 (hasLocalOnboardingForUser &&
                     localOnboarding['emailVerified'] == true) ||
                 _emailService.isEmailVerified);
         final bool phoneVerifiedState = rawPhone.isNotEmpty &&
-            ((currentUser.phoneNumber?.isNotEmpty ?? false) ||
+            ((_initialPhoneNumber != null && _initialPhoneNumber!.isNotEmpty) ||
+                (currentUser.phoneNumber?.isNotEmpty ?? false) ||
                 (hasLocalOnboardingForUser &&
                     localOnboarding['phoneVerified'] == true) ||
                 _phoneService.isPhoneVerified);
@@ -234,6 +264,7 @@ class CollegeRegistrationController extends ChangeNotifier {
 
         emailController.text = authEmail;
         _populatePhoneControllers(rawPhone);
+        needsPhoneInput = phoneController.text.replaceAll(RegExp(r'[^0-9]'), '').length < 7;
 
         final now = DateTime.now();
         _activeRegistration = CollegeRegistration.newDraft(
@@ -265,16 +296,35 @@ class CollegeRegistrationController extends ChangeNotifier {
     final trimmed = rawPhone.trim();
     if (trimmed.isEmpty) return;
 
-    final match = RegExp(r'^(\+\d{1,3})\s*(.*)$').firstMatch(trimmed);
-    if (match != null) {
-      countryCodeController.text = match.group(1) ?? '+91';
-      phoneController.text = (match.group(2) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-    } else if (trimmed.startsWith('+') && trimmed.length > 3) {
-      countryCodeController.text = trimmed.substring(0, 3);
-      phoneController.text = trimmed.substring(3).replaceAll(RegExp(r'[^0-9]'), '');
-    } else {
+    // 1. Spaced format like "+91 9876543210"
+    final spacedMatch = RegExp(r'^(\+\d{1,3})\s+(.+)$').firstMatch(trimmed);
+    if (spacedMatch != null) {
+      countryCodeController.text = spacedMatch.group(1) ?? '+91';
+      phoneController.text = (spacedMatch.group(2) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      return;
+    }
+
+    // 2. Compact E.164 format like "+919876543210" (preserve last 10 digits for India/US)
+    if (trimmed.startsWith('+')) {
+      final allDigits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+      if (allDigits.length > 10) {
+        final ccLen = allDigits.length - 10;
+        countryCodeController.text = '+${allDigits.substring(0, ccLen)}';
+        phoneController.text = allDigits.substring(ccLen);
+        return;
+      }
+      if (allDigits.length >= 7) {
+        countryCodeController.text = '+91';
+        phoneController.text = allDigits;
+        return;
+      }
+      return;
+    }
+
+    final digitsOnly = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digitsOnly.isNotEmpty) {
       countryCodeController.text = '+91';
-      phoneController.text = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+      phoneController.text = digitsOnly;
     }
   }
 
@@ -409,6 +459,16 @@ class CollegeRegistrationController extends ChangeNotifier {
   Future<void> _persistStepAuthoritatively(CollegeRegistration updatedModel) async {
     final currentUser = await _authService.ensureActiveSession();
 
+    // Inherit requestId if an earlier queued background task already created the draft
+    if (updatedModel.requestId.isEmpty &&
+        _activeRegistration != null &&
+        _activeRegistration!.requestId.isNotEmpty) {
+      updatedModel = updatedModel.copyWith(
+        requestId: _activeRegistration!.requestId,
+        createdAt: _activeRegistration!.createdAt,
+      );
+    }
+
     if (!_isPersistedInFirestore || updatedModel.requestId.isEmpty) {
       final serverDraft = await _repository.createDraft();
       _isPersistedInFirestore = true;
@@ -420,11 +480,24 @@ class CollegeRegistrationController extends ChangeNotifier {
         documents: updatedModel.documents.isNotEmpty ? updatedModel.documents : serverDraft.documents,
         review: serverDraft.review,
       );
+
+      // Propagate server-assigned requestId onto live _activeRegistration without clobbering newer edits
+      if (_activeRegistration != null && _activeRegistration!.requestId.isEmpty) {
+        _activeRegistration = _activeRegistration!.copyWith(
+          requestId: serverDraft.requestId,
+          applicantUid: currentUser.uid,
+          createdAt: serverDraft.createdAt,
+          review: serverDraft.review,
+        );
+      }
     }
 
     try {
       await _repository.saveStep(updatedModel);
-      _activeRegistration = updatedModel;
+      if (_activeRegistration == null ||
+          _activeRegistration!.currentStep <= updatedModel.currentStep) {
+        _activeRegistration = updatedModel;
+      }
       _listenToActiveRegistration();
     } on TimeoutException {
       final reconciled = await _repository.getActiveRegistration();
@@ -438,55 +511,55 @@ class CollegeRegistrationController extends ChangeNotifier {
     }
   }
 
-  void _enqueueBackgroundPersist(CollegeRegistration candidate) {
+  Future<void> _enqueueBackgroundPersist(
+      CollegeRegistration candidate, {
+        int? verifyDomainStep,
+        String? domainToVerify,
+      }) {
+    final completer = Completer<void>();
     _backgroundPersistChain = _backgroundPersistChain.then((_) async {
-      if (_isDisposed) return;
+      if (_isDisposed) {
+        completer.complete();
+        return;
+      }
       try {
+        if (verifyDomainStep == 1 &&
+            domainToVerify != null &&
+            domainToVerify.isNotEmpty &&
+            domainToVerify != _lastVerifiedDomain) {
+          final domainExists = await _repository.checkDomainExists(
+            domainToVerify,
+            _activeRegistration?.requestId ?? '',
+          );
+          if (domainExists) {
+            _isDomainAlreadyRegistered = true;
+            throw Exception(
+              'This official domain (@$domainToVerify) is already registered or pending.',
+            );
+          }
+          _lastVerifiedDomain = domainToVerify;
+        }
         await _persistStepAuthoritatively(candidate);
-      } catch (e) {
-        debugPrint('[CollegeRegistrationController] Background step sync error: $e');
+        completer.complete();
+      } catch (e, st) {
+        completer.completeError(e, st);
       }
     });
-  }
-
-  Future<bool> _verifyDomainIfNeeded() async {
-    if (_currentStep != 1) return true;
-    if (detectedDomain.isNotEmpty && detectedDomain == _lastVerifiedDomain) {
-      return true;
-    }
-    try {
-      final domainExists = await _repository.checkDomainExists(
-          detectedDomain, _activeRegistration?.requestId ?? '');
-      if (domainExists) {
-        _isDomainAlreadyRegistered = true;
-        _errorMessage =
-            'This official domain (@$detectedDomain) is already registered or pending.';
-        return false;
-      }
-      _lastVerifiedDomain = detectedDomain;
-      return true;
-    } catch (_) {
-      _errorMessage =
-          'Failed to verify domain uniqueness. Please check your connection.';
-      return false;
-    }
+    // Prevent unhandled async error if caller does not await
+    _backgroundPersistChain = _backgroundPersistChain.catchError((_) {});
+    return completer.future;
   }
 
   Future<bool> saveChangesAndReturnToReview() async {
-    if (_activeRegistration == null || _isSavingStep) return false;
+    if (_activeRegistration == null || _inFlightTransitionStep == _currentStep) {
+      return false;
+    }
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
-    final needsBlockingNetwork = !_isPersistedInFirestore ||
-        _activeRegistration!.requestId.isEmpty ||
-        (_currentStep == 1 && detectedDomain != _lastVerifiedDomain);
-
-    if (needsBlockingNetwork) {
-      _isSavingStep = true;
-      if (!_isDisposed) notifyListeners();
-    }
-
+    final previousStep = _currentStep;
     final previousRegistration = _activeRegistration;
+    _inFlightTransitionStep = previousStep;
     try {
       final canProceed = await _validateCurrentStepLocal();
       if (!canProceed) {
@@ -494,59 +567,52 @@ class CollegeRegistrationController extends ChangeNotifier {
         return false;
       }
 
-      if (!await _verifyDomainIfNeeded()) {
-        if (!_isDisposed) notifyListeners();
-        return false;
-      }
-
+      final domainSnapshot = detectedDomain;
       _updateRegistrationStateForCurrentStep();
 
       final updatedStatus = _activeRegistration!.status ==
-              RegistrationStatus.additionalInformationRequired
+          RegistrationStatus.additionalInformationRequired
           ? RegistrationStatus.additionalInformationRequired
           : RegistrationStatus.readyForReview;
 
       final candidate =
-          _activeRegistration!.copyWith(currentStep: 5, status: updatedStatus);
+      _activeRegistration!.copyWith(currentStep: 5, status: updatedStatus);
 
-      if (!_isPersistedInFirestore || candidate.requestId.isEmpty) {
-        await _persistStepAuthoritatively(candidate);
-      } else {
-        _activeRegistration = candidate;
-        _enqueueBackgroundPersist(candidate);
-      }
+      // Instant 0ms UI transition — backend sync runs in background
+      _activeRegistration = candidate;
       _currentStep = 4;
       _isEditingFromReview = false;
       if (!_isDisposed) notifyListeners();
+
+      await _enqueueBackgroundPersist(
+        candidate,
+        verifyDomainStep: previousStep,
+        domainToVerify: domainSnapshot,
+      );
       return true;
     } catch (e) {
+      _currentStep = previousStep;
       _activeRegistration = previousRegistration;
       _errorMessage = _parseErrorMessage(e);
       if (!_isDisposed) notifyListeners();
       return false;
     } finally {
-      if (_isSavingStep) {
-        _isSavingStep = false;
-        if (!_isDisposed) notifyListeners();
+      if (_inFlightTransitionStep == previousStep) {
+        _inFlightTransitionStep = null;
       }
     }
   }
 
   Future<bool> saveAndJump(int targetStep) async {
-    if (_activeRegistration == null || _isSavingStep) return false;
+    if (_activeRegistration == null || _inFlightTransitionStep == _currentStep) {
+      return false;
+    }
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
-    final needsBlockingNetwork = !_isPersistedInFirestore ||
-        _activeRegistration!.requestId.isEmpty ||
-        (_currentStep == 1 && detectedDomain != _lastVerifiedDomain);
-
-    if (needsBlockingNetwork) {
-      _isSavingStep = true;
-      if (!_isDisposed) notifyListeners();
-    }
-
+    final previousStep = _currentStep;
     final previousRegistration = _activeRegistration;
+    _inFlightTransitionStep = previousStep;
     try {
       final canProceed = await _validateCurrentStepLocal();
       if (!canProceed) {
@@ -554,11 +620,7 @@ class CollegeRegistrationController extends ChangeNotifier {
         return false;
       }
 
-      if (!await _verifyDomainIfNeeded()) {
-        if (!_isDisposed) notifyListeners();
-        return false;
-      }
-
+      final domainSnapshot = detectedDomain;
       _updateRegistrationStateForCurrentStep();
 
       RegistrationStatus updatedStatus = _activeRegistration!.status;
@@ -572,44 +634,41 @@ class CollegeRegistrationController extends ChangeNotifier {
       final candidate = _activeRegistration!
           .copyWith(currentStep: clampedTarget + 1, status: updatedStatus);
 
-      if (!_isPersistedInFirestore || candidate.requestId.isEmpty) {
-        await _persistStepAuthoritatively(candidate);
-      } else {
-        _activeRegistration = candidate;
-        _enqueueBackgroundPersist(candidate);
-      }
+      // Instant 0ms UI transition — backend sync runs in background
+      _activeRegistration = candidate;
       _currentStep = clampedTarget;
       _isEditingFromReview = false;
       if (!_isDisposed) notifyListeners();
+
+      await _enqueueBackgroundPersist(
+        candidate,
+        verifyDomainStep: previousStep,
+        domainToVerify: domainSnapshot,
+      );
       return true;
     } catch (e) {
+      _currentStep = previousStep;
       _activeRegistration = previousRegistration;
       _errorMessage = _parseErrorMessage(e);
       if (!_isDisposed) notifyListeners();
       return false;
     } finally {
-      if (_isSavingStep) {
-        _isSavingStep = false;
-        if (!_isDisposed) notifyListeners();
+      if (_inFlightTransitionStep == previousStep) {
+        _inFlightTransitionStep = null;
       }
     }
   }
 
   Future<bool> nextStep() async {
-    if (_activeRegistration == null || _isSavingStep) return false;
+    if (_activeRegistration == null || _inFlightTransitionStep == _currentStep) {
+      return false;
+    }
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
-    final needsBlockingNetwork = !_isPersistedInFirestore ||
-        _activeRegistration!.requestId.isEmpty ||
-        (_currentStep == 1 && detectedDomain != _lastVerifiedDomain);
-
-    if (needsBlockingNetwork) {
-      _isSavingStep = true;
-      if (!_isDisposed) notifyListeners();
-    }
-
+    final previousStep = _currentStep;
     final previousRegistration = _activeRegistration;
+    _inFlightTransitionStep = previousStep;
     try {
       final canProceed = await _validateCurrentStepLocal();
       if (!canProceed) {
@@ -617,42 +676,40 @@ class CollegeRegistrationController extends ChangeNotifier {
         return false;
       }
 
-      if (!await _verifyDomainIfNeeded()) {
-        if (!_isDisposed) notifyListeners();
-        return false;
-      }
-
+      final domainSnapshot = detectedDomain;
       _updateRegistrationStateForCurrentStep();
 
       final nextStepIndex = (_currentStep < 4) ? _currentStep + 1 : _currentStep;
       final candidate =
-          _activeRegistration!.copyWith(currentStep: nextStepIndex + 1);
+      _activeRegistration!.copyWith(currentStep: nextStepIndex + 1);
 
-      if (!_isPersistedInFirestore || candidate.requestId.isEmpty) {
-        await _persistStepAuthoritatively(candidate);
-      } else {
-        _activeRegistration = candidate;
-        _enqueueBackgroundPersist(candidate);
-      }
+      // Instant 0ms UI transition — backend sync runs in background
+      _activeRegistration = candidate;
       _currentStep = nextStepIndex;
       if (_currentStep == 4) _isEditingFromReview = false;
       if (!_isDisposed) notifyListeners();
+
+      await _enqueueBackgroundPersist(
+        candidate,
+        verifyDomainStep: previousStep,
+        domainToVerify: domainSnapshot,
+      );
       return true;
     } catch (e) {
+      _currentStep = previousStep;
       _activeRegistration = previousRegistration;
       _errorMessage = _parseErrorMessage(e);
       if (!_isDisposed) notifyListeners();
       return false;
     } finally {
-      if (_isSavingStep) {
-        _isSavingStep = false;
-        if (!_isDisposed) notifyListeners();
+      if (_inFlightTransitionStep == previousStep) {
+        _inFlightTransitionStep = null;
       }
     }
   }
 
   Future<bool> previousStep() async {
-    if (_activeRegistration == null || _currentStep <= 0 || _isSavingStep) {
+    if (_activeRegistration == null || _currentStep <= 0) {
       return false;
     }
     _errorMessage = null;
@@ -662,14 +719,14 @@ class CollegeRegistrationController extends ChangeNotifier {
 
     final prevStepIndex = _currentStep - 1;
     final candidate =
-        _activeRegistration!.copyWith(currentStep: prevStepIndex + 1);
+    _activeRegistration!.copyWith(currentStep: prevStepIndex + 1);
 
     _activeRegistration = candidate;
     _currentStep = prevStepIndex;
     if (!_isDisposed) notifyListeners();
 
     if (_isPersistedInFirestore && candidate.requestId.isNotEmpty) {
-      _enqueueBackgroundPersist(candidate);
+      unawaited(_enqueueBackgroundPersist(candidate).catchError((_) {}));
     }
     return true;
   }
@@ -746,6 +803,9 @@ class CollegeRegistrationController extends ChangeNotifier {
       }
     }
 
+    if (!isValid && _errorMessage == null) {
+      _errorMessage = nameError ?? designationError ?? emailError ?? phoneError;
+    }
     if (!_isDisposed) notifyListeners();
     return isValid;
   }
@@ -1219,6 +1279,20 @@ class CollegeRegistrationController extends ChangeNotifier {
   void onPhoneChanged(String val) {
     _markAsCorrected();
     _invalidatePhoneIfChanged();
+  }
+
+  /// Used only when a previously created draft is missing its phone digits on Step 0.
+  void updateMissingPhoneNumber(String val) {
+    _markAsCorrected();
+    if (phoneError != null) phoneError = null;
+    if (_errorMessage != null) _errorMessage = null;
+    final digits = val.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 7) {
+      _phoneService.markPhonePreVerified(
+        '${countryCodeController.text.trim()} ${val.trim()}'.trim(),
+      );
+    }
+    if (!_isDisposed) notifyListeners();
   }
 
   void onCountryCodeChanged(String val) {

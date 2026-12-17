@@ -58,7 +58,7 @@ class StartupResolverService {
       }
 
       // 2. Retrieve authoritative user profile from Firestore with timeout
-      DocumentSnapshot<Map<String, dynamic>> userDoc;
+      DocumentSnapshot userDoc;
       try {
         userDoc = await _firestore
             .collection('users')
@@ -73,7 +73,7 @@ class StartupResolverService {
         return await _resolveCollegeRegistrationState(currentUser);
       }
 
-      final userData = userDoc.data()!;
+      final userData = userDoc.data() as Map<String, dynamic>;
       final verificationStatus =
       (userData['verification_status'] as String? ?? 'verified')
           .toLowerCase();
@@ -105,9 +105,11 @@ class StartupResolverService {
           final collegeId = userData['college_id'] as String?;
           if (collegeId != null && collegeId.isNotEmpty) {
             try {
-              final collegeDoc = await _firestore.collection('colleges').doc(collegeId).get();
+              final collegeDoc =
+              await _firestore.collection('colleges').doc(collegeId).get();
               if (collegeDoc.exists && collegeDoc.data() != null) {
-                final setupCompleted = collegeDoc.data()?['setup_completed'] == true;
+                final setupCompleted =
+                    collegeDoc.data()?['setup_completed'] == true;
                 if (!setupCompleted) {
                   return StartupDestination.collegeAccountSetup;
                 }
@@ -141,13 +143,18 @@ class StartupResolverService {
       User currentUser) async {
     final uid = currentUser.uid;
 
-    // Check Firebase Auth & local DraftService for phone verification status
-    final hasFirebasePhone =
-        currentUser.phoneNumber != null && currentUser.phoneNumber!.isNotEmpty;
+    bool hasValidPhoneDigits(dynamic value) {
+      if (value is! String) return false;
+      return value.replaceAll(RegExp(r'[^0-9]'), '').length >= 7;
+    }
+
+    // Check Firebase Auth & local DraftService for phone verification status (must include actual digits)
+    final hasFirebasePhone = hasValidPhoneDigits(currentUser.phoneNumber);
     final localSession = await DraftService.loadDraft();
     final hasLocalVerifiedPhone = localSession != null &&
         localSession['uid'] == uid &&
-        localSession['phoneVerified'] == true;
+        localSession['phoneVerified'] == true &&
+        hasValidPhoneDigits(localSession['phoneNumber']);
 
     try {
       // Query by applicantUid only to prevent missing composite index errors
@@ -189,13 +196,17 @@ class StartupResolverService {
       if (status == RegistrationStatus.approved) {
         // Verify if setup is complete
         try {
-          final domain = (regData['institution']?['officialDomain'] as String?)?.toLowerCase();
+          final domain =
+          (regData['institution']?['officialDomain'] as String?)
+              ?.toLowerCase();
           if (domain != null && domain.isNotEmpty) {
-             final collegeId = domain.replaceAll('.', '_');
-             final collegeDoc = await _firestore.collection('colleges').doc(collegeId).get();
-             if (collegeDoc.exists && collegeDoc.data()?['setup_completed'] == true) {
-               return StartupDestination.collegeAdminDashboard;
-             }
+            final collegeId = domain.replaceAll('.', '_');
+            final collegeDoc =
+            await _firestore.collection('colleges').doc(collegeId).get();
+            if (collegeDoc.exists &&
+                collegeDoc.data()?['setup_completed'] == true) {
+              return StartupDestination.collegeAdminDashboard;
+            }
           }
         } catch (_) {}
         return StartupDestination.collegeAccountSetup;
@@ -209,8 +220,9 @@ class StartupResolverService {
       final repMap = regData['representative'] as Map? ?? {};
       final verifMap = regData['verification'] as Map? ?? {};
       final phoneVerifMap = verifMap['phone'] as Map? ?? {};
-      final isPhoneVerifiedInDoc = (repMap['phoneVerified'] == true) ||
-          (phoneVerifMap['verified'] == true);
+      final isPhoneVerifiedInDoc = ((repMap['phoneVerified'] == true) ||
+          (phoneVerifMap['verified'] == true)) &&
+          hasValidPhoneDigits(repMap['phoneNumber'] ?? repMap['phone_number']);
 
       if (!hasFirebasePhone && !hasLocalVerifiedPhone && !isPhoneVerifiedInDoc) {
         return StartupDestination.collegeAdminOnboarding;

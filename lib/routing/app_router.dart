@@ -42,6 +42,16 @@ final GoRouter appRouter = GoRouter(
       return null;
     }
 
+    // 0. Institution Approval / Activation Deep Link:
+    // Admin already created their password during onboarding, so route directly
+    // to the Institution Approved screen (or Sign In if on a fresh device).
+    if (location == AppRoutes.activateAdmin || location == '/activate') {
+      if (currentUser != null && !currentUser.isAnonymous) {
+        return AppRoutes.collegeRegister;
+      }
+      return AppRoutes.login;
+    }
+
     // 1. Guard College Administrator Dashboard
     if (location.startsWith('/college-admin/dashboard')) {
       if (currentUser == null || currentUser.isAnonymous) {
@@ -106,49 +116,61 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.activateAdmin,
-      builder: (context, state) {
-        final invitationId = state.uri.queryParameters['invitationId'];
-        final token = state.uri.queryParameters['token'];
-        return AccountActivationScreen(invitationId: invitationId, token: token, isFaculty: false);
-      },
+      builder: (context, state) => const CollegeRegistrationScreen(),
+    ),
+    GoRoute(
+      path: '/activate',
+      builder: (context, state) => const CollegeRegistrationScreen(),
     ),
     GoRoute(
       path: AppRoutes.activateFaculty,
       builder: (context, state) {
         final invitationId = state.uri.queryParameters['invitationId'];
         final token = state.uri.queryParameters['token'];
-        return AccountActivationScreen(invitationId: invitationId, token: token, isFaculty: true);
+        return AccountActivationScreen(
+          invitationId: invitationId,
+          token: token,
+          isFaculty: true,
+        );
       },
     ),
     GoRoute(
       path: AppRoutes.collegeRegister,
-      pageBuilder: (context, state) => CustomTransitionPage(
-        key: state.pageKey,
-        child: const CollegeRegistrationScreen(),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          // 🌟 Professional smooth slide-in from right with a clean fade
-          const beginOffset = Offset(1.0, 0.0);
-          const endOffset = Offset.zero;
-          const curve = Curves.easeOutCubic;
+      pageBuilder: (context, state) {
+        final extra = state.extra is Map ? state.extra as Map : null;
+        final initialPhone = extra?['phoneNumber'] as String?;
+        final initialEmail = extra?['email'] as String?;
+        return CustomTransitionPage(
+          key: state.pageKey,
+          child: CollegeRegistrationScreen(
+            initialPhoneNumber: initialPhone,
+            initialEmail: initialEmail,
+          ),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            // 🌟 Professional smooth slide-in from right with a clean fade
+            const beginOffset = Offset(1.0, 0.0);
+            const endOffset = Offset.zero;
+            const curve = Curves.easeOutCubic;
 
-          final slideAnimation = Tween(begin: beginOffset, end: endOffset)
-              .chain(CurveTween(curve: curve))
-              .animate(animation);
+            final slideAnimation = Tween(begin: beginOffset, end: endOffset)
+                .chain(CurveTween(curve: curve))
+                .animate(animation);
 
-          final fadeAnimation = CurvedAnimation(
-            parent: animation,
-            curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
-          );
+            final fadeAnimation = CurvedAnimation(
+              parent: animation,
+              curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
+            );
 
-          return SlideTransition(
-            position: slideAnimation,
-            child: FadeTransition(
-              opacity: fadeAnimation,
-              child: child,
-            ),
-          );
-        },
-      ),
+            return SlideTransition(
+              position: slideAnimation,
+              child: FadeTransition(
+                opacity: fadeAnimation,
+                child: child,
+              ),
+            );
+          },
+        );
+      },
     ),
     GoRoute(
       path: AppRoutes.facultyVerificationPending,
