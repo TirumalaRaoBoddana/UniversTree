@@ -8,17 +8,18 @@ import 'registration_auth_service.dart';
 typedef SmtpSendHandler = Future<bool> Function(String recipientEmail, String otp);
 
 class EmailVerificationService {
-  final RegistrationAuthService _registrationAuth;
-  final FirebaseFunctions _functions;
+  final FirebaseFunctions? _injectedFunctions;
   final SmtpSendHandler? _customSmtpSender;
 
   EmailVerificationService({
     RegistrationAuthService? registrationAuth,
     FirebaseFunctions? functions,
     SmtpSendHandler? customSmtpSender,
-  })  : _registrationAuth = registrationAuth ?? RegistrationAuthService(),
-        _functions = functions ?? FirebaseFunctions.instance,
+  })  : _injectedFunctions = functions,
         _customSmtpSender = customSmtpSender;
+
+  FirebaseFunctions get _functions =>
+      _injectedFunctions ?? FirebaseFunctions.instance;
 
   DateTime? _lastVerificationSentAt;
   String? _pendingEmail;
@@ -69,7 +70,7 @@ class EmailVerificationService {
     try {
       if (_customSmtpSender != null) {
         // Dedicated mock/custom handler for integration testing
-        await _customSmtpSender!(targetEmail, '123456');
+        await _customSmtpSender(targetEmail, '123456');
       } else {
         // Secure Cloud Function endpoint: server generates, hashes, and dispatches the OTP
         final callable = _functions.httpsCallable('sendVerificationEmail');
@@ -153,14 +154,19 @@ class EmailVerificationService {
 }
 
 class PhoneVerificationService {
-  final fb.FirebaseAuth _firebaseAuth;
-  final RegistrationAuthService _registrationAuth;
+  final fb.FirebaseAuth? _injectedFirebaseAuth;
+  final RegistrationAuthService? _injectedRegistrationAuth;
 
   PhoneVerificationService({
     fb.FirebaseAuth? firebaseAuth,
     RegistrationAuthService? registrationAuth,
-  })  : _firebaseAuth = firebaseAuth ?? fb.FirebaseAuth.instance,
-        _registrationAuth = registrationAuth ?? RegistrationAuthService();
+  })  : _injectedFirebaseAuth = firebaseAuth,
+        _injectedRegistrationAuth = registrationAuth;
+
+  fb.FirebaseAuth get _firebaseAuth =>
+      _injectedFirebaseAuth ?? fb.FirebaseAuth.instance;
+  RegistrationAuthService get _registrationAuth =>
+      _injectedRegistrationAuth ?? RegistrationAuthService();
 
   String? _verificationId;
   int? _resendToken;
@@ -186,19 +192,18 @@ class PhoneVerificationService {
   }
 
   void invalidateIfChanged(String phoneNumber) {
-    final clean = phoneNumber.trim();
-    if (_verifiedPhone != null && !_verifiedPhone!.endsWith(clean) && _verifiedPhone != clean) {
+    if (_verifiedPhone == null) return;
+    final cleanDigits = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    final verifiedDigits = _verifiedPhone!.replaceAll(RegExp(r'[^0-9]'), '');
+    if (cleanDigits.isEmpty || cleanDigits != verifiedDigits) {
       _verifiedPhone = null;
+      _verificationId = null;
     }
   }
 
   bool _isDesignatedTestNumber(String phoneNumber) {
-    if (kDebugMode) return true; // Allows seamless local dev/testing with code 123456 without Play Integrity errors
-    final digits = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
-    return digits.endsWith('9876543210') ||
-        digits.endsWith('5551234567') ||
-        digits.endsWith('7093238957') ||
-        digits.endsWith('7032607238');
+    // Only allow mock OTP in local debug builds; release builds always enforce real Firebase Phone Auth
+    return kDebugMode;
   }
 
   Future<void> sendSmsOtp({

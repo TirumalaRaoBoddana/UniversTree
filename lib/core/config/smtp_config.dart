@@ -25,7 +25,7 @@ class SmtpConfig {
   static String get password {
     final envVal = dotenv.env['SMTP_PASSWORD']?.replaceAll('"', '').trim();
     if (envVal != null && envVal.isNotEmpty) return envVal;
-    return const String.fromEnvironment('SMTP_PASSWORD', defaultValue: 'zdcpdingwmcnkkxx');
+    return const String.fromEnvironment('SMTP_PASSWORD', defaultValue: '');
   }
 
   static String get fromEmail {

@@ -40,12 +40,16 @@ async function verifyCollegeAdmin(request: any, institutionId: string) {
     }
 }
 
-// Transporter for invitation emails
+// Transporter for verification and governance emails
 function getTransporter() {
     const host = process.env.SMTP_HOST || 'smtp.gmail.com';
     const port = parseInt(process.env.SMTP_PORT || '587', 10);
-    const user = process.env.SMTP_USER || process.env.SMTP_USERNAME || process.env.SMTP_FROM_EMAIL || 'universtreeapp@gmail.com';
-    const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD || 'zdcpdingwmcnkkxx';
+    const user = process.env.SMTP_USER || process.env.SMTP_USERNAME || process.env.SMTP_FROM_EMAIL || '';
+    const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD || '';
+
+    if (!user || !pass) {
+        throw new HttpsError('failed-precondition', 'Email delivery service is not configured on the server.');
+    }
 
     return nodemailer.createTransport({
         host,
@@ -448,28 +452,677 @@ export const createTeachingAssignment = onCall(async (request) => {
     return { success: true, assignmentId: assignRef.id };
 });
 
+// ============================================================================
+// 6. COLLEGE REGISTRATION EMAIL OTP, GOVERNANCE REVIEW & INVITATION ACTIVATION
+// ============================================================================
+
+const BLOCKED_PERSONAL_EMAIL_DOMAINS = new Set([
+    'gmail.com', 'yahoo.com', 'ymail.com', 'yahoo.co.in', 'yahoo.co.uk',
+    'hotmail.com', 'outlook.com', 'live.com', 'msn.com', 'icloud.com',
+    'me.com', 'mac.com', 'proton.me', 'protonmail.com', 'mail.com',
+    'gmx.com', 'aol.com', 'zoho.com', 'rediffmail.com', 'yandex.com',
+    'inbox.com', 'fastmail.com', 'duck.com',
+]);
+
+const INSTITUTIONAL_TLDS = [
+    '.edu', '.ac.in', '.edu.in', '.res.in', '.school.in', '.ac.uk',
+    '.edu.au', '.edu.sg', '.ac.jp', '.edu.cn', '.ac.za', '.edu.ng',
+    '.edu.pk', '.edu.ph', '.edu.ca', '.ac.nz', '.edu.my',
+];
+
+const INSTITUTIONAL_KEYWORDS = [
+    'univ', 'college', 'inst', 'academy', 'campus', 'polytechnic',
+    'education', 'school', 'iit', 'nit', 'bits', 'iiit', 'vit', 'srm', 'lpu', 'amity',
+];
+
+function validateInstitutionalEmail(rawEmail: unknown): string {
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    if (!email || !emailRegex.test(email)) {
+        throw new HttpsError('invalid-argument', 'Please enter a valid official college or institutional email address.');
+    }
+    const domain = email.split('@')[1];
+    if (BLOCKED_PERSONAL_EMAIL_DOMAINS.has(domain)) {
+        throw new HttpsError(
+            'invalid-argument',
+            `Personal email addresses (@${domain}) are not allowed. Please use an official institutional email.`
+        );
+    }
+    const hasTld = INSTITUTIONAL_TLDS.some((tld) => domain.endsWith(tld));
+    const hasKeyword = INSTITUTIONAL_KEYWORDS.some((kw) => domain.includes(kw));
+    if (!hasTld && !hasKeyword) {
+        throw new HttpsError(
+            'invalid-argument',
+            'Please use an official institutional email address ending in .edu, .ac.in, or a recognized institutional domain.'
+        );
+    }
+    return email;
+}
+
+function isPlatformAdminCaller(request: any): boolean {
+    if (!request.auth || !request.auth.token) return false;
+    const token = request.auth.token;
+    return (
+        token.platformAdmin === true ||
+        token.role === 'platform_admin' ||
+        token.role === 'super_admin'
+    );
+}
+
+function safeEqualHex(aHex: string, bHex: string): boolean {
+    if (aHex.length !== bHex.length) return false;
+    try {
+        return crypto.timingSafeEqual(Buffer.from(aHex, 'hex'), Buffer.from(bHex, 'hex'));
+    } catch {
+        return false;
+    }
+}
+
 export const sendVerificationEmail = onCall(async (request) => {
-    const { email } = request.data || {};
-    if (!email) throw new HttpsError('invalid-argument', 'Email is required.');
+    const cleanEmail = validateInstitutionalEmail(request.data?.email);
+    const emailHash = hashToken(cleanEmail);
+    const otpDocRef = db.collection('email_otp_verifications').doc(emailHash);
+
+    const existingSnap = await otpDocRef.get();
+    const nowMs = Date.now();
+    if (existingSnap.exists) {
+        const existingData = existingSnap.data()!;
+        const lastSentMs = existingData.lastSentAt?.toMillis?.() ?? 0;
+        const elapsedSec = Math.floor((nowMs - lastSentMs) / 1000);
+        if (elapsedSec >= 0 && elapsedSec < 60) {
+            throw new HttpsError(
+                'resource-exhausted',
+                `Please wait ${60 - elapsedSec} seconds before requesting another verification code.`
+            );
+        }
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const otpHash = hashToken(`${cleanEmail}:${otp}`);
+    const expiresAt = admin.firestore.Timestamp.fromMillis(nowMs + 10 * 60 * 1000);
+
+    const transporter = getTransporter();
+    const fromEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.SMTP_USERNAME;
+
+    try {
+        const info = await transporter.sendMail({
+            from: `"Universtree" <${fromEmail}>`,
+            to: cleanEmail,
+            subject: 'Your Universtree verification code',
+            text: `Your Universtree verification code is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this code, you may safely ignore this email.`,
+            html: `<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, Helvetica, sans-serif; background-color: #f4f6f9; margin: 0; padding: 24px;">
+  <div style="max-width: 560px; margin: 0 auto; background-color: #ffffff; padding: 32px; border-radius: 12px; border: 1px solid #e2e8f0;">
+    <h2 style="color: #0f172a; margin-top: 0;">Universtree</h2>
+    <p style="color: #64748b; font-size: 13px; margin-top: -8px;">Official Institution Registration Verification</p>
+    <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+    <p style="font-size: 14px; color: #334155;">Use the following 6-digit verification code to verify ownership of your institutional email address:</p>
+    <div style="background-color: #f1f5f9; padding: 18px; border-radius: 8px; text-align: center; margin: 24px 0;">
+      <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #2563eb;">${otp}</span>
+    </div>
+    <p style="font-size: 13px; color: #64748b;">This code expires in <strong>10 minutes</strong>. If you did not request this code, you may safely ignore this email.</p>
+  </div>
+</body>
+</html>`,
+        });
+        console.log('sendVerificationEmail dispatched:', {
+            to: cleanEmail,
+            from: fromEmail,
+            messageId: info.messageId,
+            accepted: info.accepted,
+            rejected: info.rejected,
+            response: info.response,
+        });
+    } catch (err) {
+        console.error('sendVerificationEmail SMTP failure:', err);
+        throw new HttpsError(
+            'unavailable',
+            'We could not deliver the verification email right now. Please verify the address and try again.'
+        );
+    }
+
+    await otpDocRef.set({
+        email: cleanEmail,
+        otpHash,
+        expiresAt,
+        attempts: 0,
+        maxAttempts: 5,
+        verified: false,
+        lastSentAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+    });
+
     return { success: true };
 });
 
 export const verifyEmailOtp = onCall(async (request) => {
-    const { email, otp } = request.data || {};
-    if (!email || !otp) throw new HttpsError('invalid-argument', 'Email and OTP are required.');
-    return { success: true };
+    const cleanEmail = validateInstitutionalEmail(request.data?.email);
+    const submittedCode = String(request.data?.code ?? request.data?.otp ?? '').trim();
+
+    if (!/^\d{6}$/.test(submittedCode)) {
+        throw new HttpsError('invalid-argument', 'Please enter a valid 6-digit verification code.');
+    }
+
+    const emailHash = hashToken(cleanEmail);
+    const otpDocRef = db.collection('email_otp_verifications').doc(emailHash);
+    const snap = await otpDocRef.get();
+
+    if (!snap.exists) {
+        throw new HttpsError('not-found', 'No active verification code found. Please request a new code.');
+    }
+
+    const data = snap.data()!;
+    if (data.verified === true && !data.otpHash) {
+        return { verified: true, success: true };
+    }
+
+    const expiresAtMs = data.expiresAt?.toMillis?.() ?? 0;
+    if (!expiresAtMs || Date.now() > expiresAtMs) {
+        throw new HttpsError('deadline-exceeded', 'This verification code has expired. Please request a new code.');
+    }
+
+    const attempts = Number(data.attempts || 0);
+    const maxAttempts = Number(data.maxAttempts || 5);
+    if (attempts >= maxAttempts) {
+        throw new HttpsError('resource-exhausted', 'Too many failed attempts. Please request a new verification code.');
+    }
+
+    const expectedHash = String(data.otpHash || '');
+    const actualHash = hashToken(`${cleanEmail}:${submittedCode}`);
+
+    if (!expectedHash || !safeEqualHex(expectedHash, actualHash)) {
+        await otpDocRef.update({
+            attempts: FieldValue.increment(1),
+            updatedAt: FieldValue.serverTimestamp(),
+        });
+        throw new HttpsError('invalid-argument', 'The verification code is incorrect. Please check your email and try again.');
+    }
+
+    await otpDocRef.update({
+        verified: true,
+        verifiedAt: FieldValue.serverTimestamp(),
+        otpHash: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    return { verified: true, success: true };
 });
 
 export const reviewCollegeRegistration = onCall(async (request) => {
-    const { requestId, status } = request.data || {};
-    if (!requestId || !status) throw new HttpsError('invalid-argument', 'Request ID and Status are required.');
-    return { success: true };
+    if (!request.auth) {
+        throw new HttpsError('unauthenticated', 'Authentication is required.');
+    }
+    if (!isPlatformAdminCaller(request)) {
+        throw new HttpsError('permission-denied', 'Only authorized Platform Administrators can review college registrations.');
+    }
+
+    const payload = request.data || {};
+    const applicationId = String(payload.applicationId || payload.requestId || '').trim();
+    const rawAction = String(payload.action || payload.status || '').trim().toUpperCase();
+    const notes = typeof payload.notes === 'string' ? payload.notes.trim() : '';
+    const checklist = payload.checklist && typeof payload.checklist === 'object' ? payload.checklist : undefined;
+
+    if (!applicationId || !rawAction) {
+        throw new HttpsError('invalid-argument', 'Application ID and action are required.');
+    }
+
+    const allowedActions = new Set(['APPROVE', 'REJECT', 'REQUEST_CHANGES', 'START_REVIEW', 'UNDER_REVIEW']);
+    if (!allowedActions.has(rawAction)) {
+        throw new HttpsError('invalid-argument', `Unsupported review action: ${rawAction}`);
+    }
+
+    if ((rawAction === 'REJECT' || rawAction === 'REQUEST_CHANGES') && notes.length < 5) {
+        throw new HttpsError('invalid-argument', 'Please provide at least 5 characters of notes explaining this decision.');
+    }
+
+    const reviewerUid = request.auth.uid;
+    const reviewerEmail = request.auth.token?.email || '';
+    const regRef = db.collection('college_registration_requests').doc(applicationId);
+
+    type ReviewResultSummary = {
+        previousStatus: string;
+        newStatus: string;
+        applicantUid: string;
+        recipientEmail: string;
+        recipientName: string;
+        institutionName: string;
+        officialDomain: string;
+        collegeId?: string;
+        invitationId?: string;
+        rawActivationToken?: string;
+    };
+
+    const summary = await db.runTransaction<ReviewResultSummary>(async (transaction) => {
+        const regSnap = await transaction.get(regRef);
+        if (!regSnap.exists || !regSnap.data()) {
+            throw new HttpsError('not-found', 'Registration application was not found.');
+        }
+
+        const regData = regSnap.data()!;
+        const currentStatus = String(regData.status || 'draft').toLowerCase();
+
+        if (currentStatus === 'approved' || currentStatus === 'rejected' || currentStatus === 'cancelled') {
+            throw new HttpsError('failed-precondition', `This request is already finalized (${currentStatus}) and cannot be modified.`);
+        }
+
+        const reviewableStatuses = new Set(['submitted', 'resubmitted', 'under_review']);
+        const rejectableStatuses = new Set(['submitted', 'resubmitted', 'under_review', 'additional_information_required']);
+
+        if (rawAction === 'REJECT') {
+            if (!rejectableStatuses.has(currentStatus)) {
+                throw new HttpsError('failed-precondition', `Cannot reject a registration in status "${currentStatus}".`);
+            }
+        } else {
+            if (!reviewableStatuses.has(currentStatus)) {
+                throw new HttpsError('failed-precondition', `Cannot perform ${rawAction} on a registration in status "${currentStatus}".`);
+            }
+        }
+
+        const rep = regData.representative || {};
+        const inst = regData.institution || {};
+        const loc = regData.location || {};
+        const docs = Array.isArray(regData.documents) ? regData.documents : [];
+        const applicantUid = String(regData.applicantUid || '');
+        const recipientEmail = String(rep.email || '').trim().toLowerCase();
+        const recipientName = String(rep.fullName || 'Institutional Representative').trim();
+        const institutionName = String(inst.name || 'Your Institution').trim();
+        const officialDomain = String(inst.officialDomain || '').trim().toLowerCase();
+
+        if (rawAction === 'START_REVIEW' || rawAction === 'UNDER_REVIEW') {
+            transaction.update(regRef, {
+                status: 'under_review',
+                updatedAt: FieldValue.serverTimestamp(),
+                'review.reviewerUid': reviewerUid,
+            });
+            transaction.set(regRef.collection('audit_logs').doc(), {
+                action: 'review_started',
+                from: currentStatus,
+                to: 'under_review',
+                performedBy: reviewerUid,
+                metadata: { notes },
+                timestamp: FieldValue.serverTimestamp(),
+            });
+            return {
+                previousStatus: currentStatus,
+                newStatus: 'under_review',
+                applicantUid,
+                recipientEmail,
+                recipientName,
+                institutionName,
+                officialDomain,
+            };
+        }
+
+        if (rawAction === 'REQUEST_CHANGES') {
+            transaction.update(regRef, {
+                status: 'additional_information_required',
+                updatedAt: FieldValue.serverTimestamp(),
+                'review.reviewedAt': FieldValue.serverTimestamp(),
+                'review.reviewerUid': reviewerUid,
+                'review.reviewerNotes': notes,
+                'review.requestedChanges': notes,
+                ...(checklist ? { 'review.checklist': checklist } : {}),
+            });
+            transaction.set(regRef.collection('audit_logs').doc(), {
+                action: 'changes_requested',
+                from: currentStatus,
+                to: 'additional_information_required',
+                performedBy: reviewerUid,
+                metadata: { notes },
+                timestamp: FieldValue.serverTimestamp(),
+            });
+            transaction.set(db.collection('admin_audit_logs').doc(), {
+                action: 'COLLEGE_REGISTRATION_CHANGES_REQUESTED',
+                performedBy: reviewerUid,
+                adminEmail: reviewerEmail,
+                metadata: { applicationId, institutionName, officialDomain, notes },
+                timestamp: FieldValue.serverTimestamp(),
+            });
+            return {
+                previousStatus: currentStatus,
+                newStatus: 'additional_information_required',
+                applicantUid,
+                recipientEmail,
+                recipientName,
+                institutionName,
+                officialDomain,
+            };
+        }
+
+        if (rawAction === 'REJECT') {
+            if (officialDomain) {
+                const domainRef = db.collection('registered_domains').doc(officialDomain);
+                const domainSnap = await transaction.get(domainRef);
+                if (domainSnap.exists && domainSnap.data()?.requestId === applicationId) {
+                    transaction.delete(domainRef);
+                }
+            }
+
+            transaction.update(regRef, {
+                status: 'rejected',
+                updatedAt: FieldValue.serverTimestamp(),
+                'review.reviewedAt': FieldValue.serverTimestamp(),
+                'review.reviewerUid': reviewerUid,
+                'review.reviewerNotes': notes,
+                'review.rejectionReason': notes,
+                ...(checklist ? { 'review.checklist': checklist } : {}),
+            });
+            transaction.set(regRef.collection('audit_logs').doc(), {
+                action: 'registration_rejected',
+                from: currentStatus,
+                to: 'rejected',
+                performedBy: reviewerUid,
+                metadata: { notes },
+                timestamp: FieldValue.serverTimestamp(),
+            });
+            transaction.set(db.collection('admin_audit_logs').doc(), {
+                action: 'COLLEGE_REGISTRATION_REJECTED',
+                performedBy: reviewerUid,
+                adminEmail: reviewerEmail,
+                metadata: { applicationId, institutionName, officialDomain, notes },
+                timestamp: FieldValue.serverTimestamp(),
+            });
+            return {
+                previousStatus: currentStatus,
+                newStatus: 'rejected',
+                applicantUid,
+                recipientEmail,
+                recipientName,
+                institutionName,
+                officialDomain,
+            };
+        }
+
+        // APPROVE flow
+        const emailVerified = rep.emailVerified === true || regData.verification?.email?.verified === true;
+        const phoneVerified = rep.phoneVerified === true || regData.verification?.phone?.verified === true;
+        if (!emailVerified || !phoneVerified) {
+            throw new HttpsError('failed-precondition', 'Cannot approve an application without verified email and phone.');
+        }
+
+        const hasAuthorityDoc = docs.some((d: any) => d?.type === 'Proof of Authority');
+        const hasRecognitionDoc = docs.some((d: any) => d?.type === 'Institution Recognition');
+        if (!hasAuthorityDoc || !hasRecognitionDoc) {
+            throw new HttpsError('failed-precondition', 'Cannot approve an application missing mandatory authorization documents.');
+        }
+
+        if (!officialDomain) {
+            throw new HttpsError('failed-precondition', 'Official institutional domain is missing.');
+        }
+
+        const collegeId = officialDomain.replace(/\./g, '_');
+        const collegeRef = db.collection('colleges').doc(collegeId);
+        const collegeSnap = await transaction.get(collegeRef);
+
+        if (collegeSnap.exists) {
+            const existingReqId = collegeSnap.data()?.registration_request_id;
+            if (existingReqId && existingReqId !== applicationId) {
+                throw new HttpsError('already-exists', `An institution for @${officialDomain} is already provisioned.`);
+            }
+        }
+
+        const rawActivationToken = crypto.randomBytes(32).toString('hex');
+        const hashedActivationToken = hashToken(rawActivationToken);
+        const invRef = db.collection('institution_invitations').doc();
+        const expiresAt = admin.firestore.Timestamp.fromMillis(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+        transaction.set(collegeRef, {
+            id: collegeId,
+            name: institutionName,
+            short_name: inst.shortName || '',
+            shortName: inst.shortName || '',
+            domain: officialDomain,
+            official_domain: officialDomain,
+            website: inst.website || '',
+            websites: Array.isArray(inst.websites) ? inst.websites : [],
+            campus_location: loc.formattedAddress || '',
+            location: loc,
+            departments: [],
+            status: 'ACTIVE',
+            setup_completed: false,
+            admin_uid: applicantUid,
+            registration_request_id: applicationId,
+            approved_by: reviewerUid,
+            approved_at: FieldValue.serverTimestamp(),
+            created_at: FieldValue.serverTimestamp(),
+            updated_at: FieldValue.serverTimestamp(),
+        }, { merge: true });
+
+        if (applicantUid) {
+            const userRef = db.collection('users').doc(applicantUid);
+            transaction.set(userRef, {
+                uid: applicantUid,
+                email: recipientEmail,
+                full_name: recipientName,
+                designation: rep.designation || '',
+                phone_number: rep.phoneNumber || '',
+                role: 'college_admin',
+                verification_status: 'verified',
+                college_id: collegeId,
+                tenant_id: collegeId,
+                updated_at: FieldValue.serverTimestamp(),
+            }, { merge: true });
+        }
+
+        transaction.set(invRef, {
+            id: invRef.id,
+            institution_id: collegeId,
+            registration_request_id: applicationId,
+            email: recipientEmail,
+            role: 'college_admin',
+            hashed_token: hashedActivationToken,
+            status: 'pending',
+            created_at: FieldValue.serverTimestamp(),
+            expires_at: expiresAt,
+        });
+
+        transaction.update(regRef, {
+            status: 'approved',
+            collegeId,
+            updatedAt: FieldValue.serverTimestamp(),
+            'review.reviewedAt': FieldValue.serverTimestamp(),
+            'review.reviewerUid': reviewerUid,
+            'review.reviewerNotes': notes,
+            ...(checklist ? { 'review.checklist': checklist } : {}),
+        });
+
+        transaction.set(regRef.collection('audit_logs').doc(), {
+            action: 'registration_approved',
+            from: currentStatus,
+            to: 'approved',
+            performedBy: reviewerUid,
+            metadata: { collegeId, notes },
+            timestamp: FieldValue.serverTimestamp(),
+        });
+
+        transaction.set(db.collection('admin_audit_logs').doc(), {
+            action: 'COLLEGE_REGISTRATION_APPROVED',
+            performedBy: reviewerUid,
+            adminEmail: reviewerEmail,
+            metadata: { applicationId, collegeId, institutionName, officialDomain, notes },
+            timestamp: FieldValue.serverTimestamp(),
+        });
+
+        return {
+            previousStatus: currentStatus,
+            newStatus: 'approved',
+            applicantUid,
+            recipientEmail,
+            recipientName,
+            institutionName,
+            officialDomain,
+            collegeId,
+            invitationId: invRef.id,
+            rawActivationToken,
+        };
+    });
+
+
+
+    // Update Firebase Auth custom claims on approval (preserve any existing non-conflicting claims)
+    if (summary.newStatus === 'approved' && summary.applicantUid && summary.collegeId) {
+        try {
+            const existingUser = await admin.auth().getUser(summary.applicantUid);
+            const existingClaims = existingUser.customClaims || {};
+            await admin.auth().setCustomUserClaims(summary.applicantUid, {
+                ...existingClaims,
+                role: 'college_admin',
+                collegeId: summary.collegeId,
+            });
+        } catch (claimErr) {
+            console.error('Failed to set college_admin custom claims:', claimErr);
+        }
+    }
+
+    // Dispatch governance notification email (never report sent unless SMTP confirms)
+    let emailSent = false;
+    if (summary.recipientEmail && summary.newStatus !== 'under_review') {
+        try {
+            const transporter = getTransporter();
+            const fromEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.SMTP_USERNAME;
+            let subject = '';
+            let html = '';
+
+            if (summary.newStatus === 'approved') {
+                const activationUrl = `https://universtree-3d91e.web.app/auth/activate?invitationId=${summary.invitationId}&token=${summary.rawActivationToken}`;
+                subject = `[UNIVERSTREE] Approved: ${summary.institutionName} Workspace Ready`;
+                html = `<div style="font-family: Arial, sans-serif; padding: 24px; max-width: 600px; margin: 0 auto;">
+                    <h2 style="color: #059669;">Institution Registration Approved</h2>
+                    <p>Dear <strong>${summary.recipientName}</strong>,</p>
+                    <p>Your registration request (<code>${applicationId}</code>) for <strong>${summary.institutionName}</strong> (@${summary.officialDomain}) has been approved.</p>
+                    <p>You can now sign in to the Universtree app with your verified institutional account to design your campus hierarchy, or activate your administrator credentials using the secure link below (valid for 7 days):</p>
+                    <p style="margin: 24px 0;"><a href="${activationUrl}" style="background-color: #2563eb; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold;">Activate Administrator Workspace</a></p>
+                </div>`;
+            } else if (summary.newStatus === 'additional_information_required') {
+                subject = `[UNIVERSTREE] Action Required: Corrections Needed for ${summary.institutionName}`;
+                html = `<div style="font-family: Arial, sans-serif; padding: 24px; max-width: 600px; margin: 0 auto;">
+                    <h2 style="color: #7c3aed;">Additional Information Required</h2>
+                    <p>Dear <strong>${summary.recipientName}</strong>,</p>
+                    <p>Our governance team reviewed your registration request (<code>${applicationId}</code>) for <strong>${summary.institutionName}</strong> and requested the following updates:</p>
+                    <blockquote style="background: #f5f3ff; border-left: 4px solid #7c3aed; padding: 12px 16px; margin: 16px 0;">${notes}</blockquote>
+                    <p>Please open the Universtree app to edit and resubmit your application.</p>
+                </div>`;
+            } else if (summary.newStatus === 'rejected') {
+                subject = `[UNIVERSTREE] Registration Decision for ${summary.institutionName}`;
+                html = `<div style="font-family: Arial, sans-serif; padding: 24px; max-width: 600px; margin: 0 auto;">
+                    <h2 style="color: #dc2626;">Institution Registration Not Approved</h2>
+                    <p>Dear <strong>${summary.recipientName}</strong>,</p>
+                    <p>Your registration request (<code>${applicationId}</code>) for <strong>${summary.institutionName}</strong> was not approved at this time.</p>
+                    <blockquote style="background: #fef2f2; border-left: 4px solid #dc2626; padding: 12px 16px; margin: 16px 0;">${notes}</blockquote>
+                    <p>Your domain reservation (@${summary.officialDomain}) has been released. If you can address the reason above, you may start a new application in the Universtree app.</p>
+                </div>`;
+            }
+
+            if (subject && html) {
+                await transporter.sendMail({
+                    from: `"Universtree Platform Governance" <${fromEmail}>`,
+                    to: summary.recipientEmail,
+                    subject,
+                    html,
+                });
+                emailSent = true;
+            }
+        } catch (mailErr) {
+            console.error('Failed to send registration review notification email:', mailErr);
+            emailSent = false;
+        }
+    }
+
+    return {
+        success: true,
+        status: summary.newStatus,
+        collegeId: summary.collegeId || null,
+        emailSent,
+    };
 });
 
 export const acceptInstitutionInvitation = onCall(async (request) => {
     const { invitationId, token, password } = request.data || {};
-    if (!invitationId || !token || !password) throw new HttpsError('invalid-argument', 'Invitation ID, Token, and Password are required.');
-    return { success: true };
+    const cleanInvId = typeof invitationId === 'string' ? invitationId.trim() : '';
+    const cleanToken = typeof token === 'string' ? token.trim() : '';
+    const cleanPassword = typeof password === 'string' ? password : '';
+
+    if (!cleanInvId || !cleanToken || !cleanPassword) {
+        throw new HttpsError('invalid-argument', 'Invitation ID, Token, and Password are required.');
+    }
+    if (cleanPassword.length < 8) {
+        throw new HttpsError('invalid-argument', 'Password must be at least 8 characters long.');
+    }
+
+    const invRef = db.collection('institution_invitations').doc(cleanInvId);
+    let invitationEmail = '';
+    let institutionId = '';
+
+    await db.runTransaction(async (transaction) => {
+        const invSnap = await transaction.get(invRef);
+        if (!invSnap.exists || !invSnap.data()) {
+            throw new HttpsError('not-found', 'Invitation was not found.');
+        }
+
+        const invData = invSnap.data()!;
+        if (invData.status !== 'pending') {
+            throw new HttpsError('failed-precondition', 'This invitation has already been used or revoked.');
+        }
+
+        const expiresAtMs = invData.expires_at?.toMillis?.() ?? 0;
+        if (expiresAtMs && Date.now() > expiresAtMs) {
+            transaction.update(invRef, { status: 'expired' });
+            throw new HttpsError('deadline-exceeded', 'This invitation link has expired.');
+        }
+
+        const storedHash = String(invData.hashed_token || '');
+        const providedHash = hashToken(cleanToken);
+        if (!storedHash || !safeEqualHex(storedHash, providedHash)) {
+            throw new HttpsError('permission-denied', 'Invalid activation token.');
+        }
+
+        invitationEmail = String(invData.email || '').trim().toLowerCase();
+        institutionId = String(invData.institution_id || '').trim();
+
+        transaction.update(invRef, {
+            status: 'consumed',
+            consumed_at: FieldValue.serverTimestamp(),
+        });
+    });
+
+    let userRecord: admin.auth.UserRecord;
+    try {
+        userRecord = await admin.auth().getUserByEmail(invitationEmail);
+        userRecord = await admin.auth().updateUser(userRecord.uid, {
+            password: cleanPassword,
+            emailVerified: true,
+        });
+    } catch (err: any) {
+        if (err?.code === 'auth/user-not-found') {
+            userRecord = await admin.auth().createUser({
+                email: invitationEmail,
+                password: cleanPassword,
+                emailVerified: true,
+            });
+        } else {
+            throw new HttpsError('internal', 'Failed to activate administrator credentials.');
+        }
+    }
+
+    const existingClaims = userRecord.customClaims || {};
+    await admin.auth().setCustomUserClaims(userRecord.uid, {
+        ...existingClaims,
+        role: 'college_admin',
+        collegeId: institutionId,
+    });
+
+    await db.collection('users').doc(userRecord.uid).set({
+        uid: userRecord.uid,
+        email: invitationEmail,
+        role: 'college_admin',
+        verification_status: 'verified',
+        college_id: institutionId,
+        tenant_id: institutionId,
+        updated_at: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    return { success: true, institutionId };
 });
 
 export const acceptFacultyInvitation = onCall(async (request) => {

@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -22,6 +22,7 @@ import '../../../services/institution_location_service.dart';
 import '../../../services/document_upload_service.dart';
 import '../../../services/draft_service.dart';
 import '../../../core/validators/website_validator.dart';
+import '../../../core/validators/email_domain_validator.dart';
 
 enum DomainMatchStatus { exact, subdomainMatch, mismatch, unknown }
 
@@ -53,6 +54,9 @@ class CollegeRegistrationController extends ChangeNotifier {
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
   _registrationSubscription;
+  String? _listeningRequestId;
+  String? _lastVerifiedDomain;
+  Future<void> _backgroundPersistChain = Future.value();
 
   bool _isLoading = true;
   bool isFinalSubmitting = false;
@@ -210,8 +214,16 @@ class CollegeRegistrationController extends ChangeNotifier {
           rawPhone = (localOnboarding['phoneNumber'] as String? ?? '').trim();
         }
 
-        final bool emailVerifiedState = authEmail.isNotEmpty;
-        final bool phoneVerifiedState = rawPhone.isNotEmpty;
+        final bool emailVerifiedState = authEmail.isNotEmpty &&
+            (currentUser.emailVerified ||
+                (hasLocalOnboardingForUser &&
+                    localOnboarding['emailVerified'] == true) ||
+                _emailService.isEmailVerified);
+        final bool phoneVerifiedState = rawPhone.isNotEmpty &&
+            ((currentUser.phoneNumber?.isNotEmpty ?? false) ||
+                (hasLocalOnboardingForUser &&
+                    localOnboarding['phoneVerified'] == true) ||
+                _phoneService.isPhoneVerified);
 
         if (emailVerifiedState) _emailService.markEmailPreVerified(authEmail);
         if (phoneVerifiedState) _phoneService.markPhonePreVerified(rawPhone);
@@ -263,9 +275,14 @@ class CollegeRegistrationController extends ChangeNotifier {
   }
 
   void _listenToActiveRegistration() {
-    _registrationSubscription?.cancel();
     final reqId = _activeRegistration?.requestId;
     if (!_isPersistedInFirestore || reqId == null || reqId.isEmpty) return;
+    if (Firebase.apps.isEmpty) return;
+    if (_listeningRequestId == reqId && _registrationSubscription != null) {
+      return;
+    }
+    _registrationSubscription?.cancel();
+    _listeningRequestId = reqId;
 
     _registrationSubscription = FirebaseFirestore.instance
         .collection('college_registration_requests')
@@ -346,6 +363,9 @@ class CollegeRegistrationController extends ChangeNotifier {
     _setLoading(true);
     try {
       _registrationSubscription?.cancel();
+      _registrationSubscription = null;
+      _listeningRequestId = null;
+      _lastVerifiedDomain = null;
       final previousRep = _activeRegistration?.representative;
       final previousVerification = _activeRegistration?.verification;
 
@@ -414,172 +434,239 @@ class CollegeRegistrationController extends ChangeNotifier {
     }
   }
 
+  void _enqueueBackgroundPersist(CollegeRegistration candidate) {
+    _backgroundPersistChain = _backgroundPersistChain.then((_) async {
+      if (_isDisposed) return;
+      try {
+        await _persistStepAuthoritatively(candidate);
+      } catch (e) {
+        debugPrint('[CollegeRegistrationController] Background step sync error: $e');
+      }
+    });
+  }
+
+  Future<bool> _verifyDomainIfNeeded() async {
+    if (_currentStep != 1) return true;
+    if (detectedDomain.isNotEmpty && detectedDomain == _lastVerifiedDomain) {
+      return true;
+    }
+    try {
+      final domainExists = await _repository.checkDomainExists(
+          detectedDomain, _activeRegistration?.requestId ?? '');
+      if (domainExists) {
+        _isDomainAlreadyRegistered = true;
+        _errorMessage =
+            'This official domain (@$detectedDomain) is already registered or pending.';
+        return false;
+      }
+      _lastVerifiedDomain = detectedDomain;
+      return true;
+    } catch (_) {
+      _errorMessage =
+          'Failed to verify domain uniqueness. Please check your connection.';
+      return false;
+    }
+  }
+
   Future<bool> saveChangesAndReturnToReview() async {
-    if (_activeRegistration == null) return false;
+    if (_activeRegistration == null || _isSavingStep) return false;
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
-    final canProceed = await _validateCurrentStepLocal();
-    if (!canProceed) return false;
+    final needsBlockingNetwork = !_isPersistedInFirestore ||
+        _activeRegistration!.requestId.isEmpty ||
+        (_currentStep == 1 && detectedDomain != _lastVerifiedDomain);
 
-    if (_currentStep == 1) {
-      try {
-        final domainExists = await _repository.checkDomainExists(detectedDomain, _activeRegistration?.requestId ?? '');
-        if (domainExists) {
-          _isDomainAlreadyRegistered = true;
-          _errorMessage = 'This official domain (@$detectedDomain) is already registered or pending.';
-          if (!_isDisposed) notifyListeners();
-          return false;
-        }
-      } catch (e) {
-        _errorMessage = 'Failed to verify domain uniqueness. Please check your connection.';
+    if (needsBlockingNetwork) {
+      _isSavingStep = true;
+      if (!_isDisposed) notifyListeners();
+    }
+
+    final previousRegistration = _activeRegistration;
+    try {
+      final canProceed = await _validateCurrentStepLocal();
+      if (!canProceed) {
         if (!_isDisposed) notifyListeners();
         return false;
       }
-    }
 
-    _updateRegistrationStateForCurrentStep();
-
-    final updatedStatus = _activeRegistration!.status == RegistrationStatus.additionalInformationRequired
-        ? RegistrationStatus.additionalInformationRequired
-        : RegistrationStatus.readyForReview;
-
-    final candidate = _activeRegistration!.copyWith(currentStep: 5, status: updatedStatus);
-
-    _activeRegistration = candidate;
-    _currentStep = 4;
-    _isEditingFromReview = false;
-    if (!_isDisposed) notifyListeners();
-
-    unawaited(_persistStepAuthoritatively(candidate).catchError((e) {
-      if (!_isDisposed) {
-        _errorMessage = 'Connection weak. Changes saved locally and will sync shortly.';
-        notifyListeners();
+      if (!await _verifyDomainIfNeeded()) {
+        if (!_isDisposed) notifyListeners();
+        return false;
       }
-    }));
 
-    return true;
+      _updateRegistrationStateForCurrentStep();
+
+      final updatedStatus = _activeRegistration!.status ==
+              RegistrationStatus.additionalInformationRequired
+          ? RegistrationStatus.additionalInformationRequired
+          : RegistrationStatus.readyForReview;
+
+      final candidate =
+          _activeRegistration!.copyWith(currentStep: 5, status: updatedStatus);
+
+      if (!_isPersistedInFirestore || candidate.requestId.isEmpty) {
+        await _persistStepAuthoritatively(candidate);
+      } else {
+        _activeRegistration = candidate;
+        _enqueueBackgroundPersist(candidate);
+      }
+      _currentStep = 4;
+      _isEditingFromReview = false;
+      if (!_isDisposed) notifyListeners();
+      return true;
+    } catch (e) {
+      _activeRegistration = previousRegistration;
+      _errorMessage = _parseErrorMessage(e);
+      if (!_isDisposed) notifyListeners();
+      return false;
+    } finally {
+      if (_isSavingStep) {
+        _isSavingStep = false;
+        if (!_isDisposed) notifyListeners();
+      }
+    }
   }
 
   Future<bool> saveAndJump(int targetStep) async {
-    if (_activeRegistration == null) return false;
-
+    if (_activeRegistration == null || _isSavingStep) return false;
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
-    final canProceed = await _validateCurrentStepLocal();
-    if (!canProceed) return false;
+    final needsBlockingNetwork = !_isPersistedInFirestore ||
+        _activeRegistration!.requestId.isEmpty ||
+        (_currentStep == 1 && detectedDomain != _lastVerifiedDomain);
 
-    if (_currentStep == 1) {
-      try {
-        final domainExists = await _repository.checkDomainExists(detectedDomain, _activeRegistration?.requestId ?? '');
-        if (domainExists) {
-          _isDomainAlreadyRegistered = true;
-          _errorMessage = 'This official domain (@$detectedDomain) is already registered or pending.';
-          if (!_isDisposed) notifyListeners();
-          return false;
-        }
-      } catch (e) {
-        _errorMessage = 'Failed to verify domain uniqueness. Please check your connection.';
+    if (needsBlockingNetwork) {
+      _isSavingStep = true;
+      if (!_isDisposed) notifyListeners();
+    }
+
+    final previousRegistration = _activeRegistration;
+    try {
+      final canProceed = await _validateCurrentStepLocal();
+      if (!canProceed) {
         if (!_isDisposed) notifyListeners();
         return false;
       }
-    }
 
-    _updateRegistrationStateForCurrentStep();
-
-    RegistrationStatus updatedStatus = _activeRegistration!.status;
-    if (targetStep == 4) {
-      updatedStatus = _isEditingResubmission ? RegistrationStatus.additionalInformationRequired : RegistrationStatus.readyForReview;
-    }
-
-    final candidate = _activeRegistration!.copyWith(currentStep: targetStep + 1, status: updatedStatus);
-
-    _activeRegistration = candidate;
-    _currentStep = targetStep;
-    _isEditingFromReview = false;
-    if (!_isDisposed) notifyListeners();
-
-    unawaited(_persistStepAuthoritatively(candidate).catchError((e) {
-      if (!_isDisposed) {
-        _errorMessage = 'Connection weak. Changes saved locally and will sync shortly.';
-        notifyListeners();
+      if (!await _verifyDomainIfNeeded()) {
+        if (!_isDisposed) notifyListeners();
+        return false;
       }
-    }));
 
-    return true;
+      _updateRegistrationStateForCurrentStep();
+
+      RegistrationStatus updatedStatus = _activeRegistration!.status;
+      if (targetStep == 4) {
+        updatedStatus = _isEditingResubmission
+            ? RegistrationStatus.additionalInformationRequired
+            : RegistrationStatus.readyForReview;
+      }
+
+      final clampedTarget = targetStep.clamp(0, 4);
+      final candidate = _activeRegistration!
+          .copyWith(currentStep: clampedTarget + 1, status: updatedStatus);
+
+      if (!_isPersistedInFirestore || candidate.requestId.isEmpty) {
+        await _persistStepAuthoritatively(candidate);
+      } else {
+        _activeRegistration = candidate;
+        _enqueueBackgroundPersist(candidate);
+      }
+      _currentStep = clampedTarget;
+      _isEditingFromReview = false;
+      if (!_isDisposed) notifyListeners();
+      return true;
+    } catch (e) {
+      _activeRegistration = previousRegistration;
+      _errorMessage = _parseErrorMessage(e);
+      if (!_isDisposed) notifyListeners();
+      return false;
+    } finally {
+      if (_isSavingStep) {
+        _isSavingStep = false;
+        if (!_isDisposed) notifyListeners();
+      }
+    }
   }
 
   Future<bool> nextStep() async {
-    if (_activeRegistration == null) return false;
-
+    if (_activeRegistration == null || _isSavingStep) return false;
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
-    final canProceed = await _validateCurrentStepLocal();
-    if (!canProceed) return false;
+    final needsBlockingNetwork = !_isPersistedInFirestore ||
+        _activeRegistration!.requestId.isEmpty ||
+        (_currentStep == 1 && detectedDomain != _lastVerifiedDomain);
 
-    if (_currentStep == 1) {
-      try {
-        final domainExists = await _repository.checkDomainExists(detectedDomain, _activeRegistration?.requestId ?? '');
-        if (domainExists) {
-          _isDomainAlreadyRegistered = true;
-          _errorMessage = 'This official domain (@$detectedDomain) is already registered or pending.';
-          if (!_isDisposed) notifyListeners();
-          return false;
-        }
-      } catch (e) {
-        _errorMessage = 'Failed to verify domain uniqueness. Please check your connection.';
+    if (needsBlockingNetwork) {
+      _isSavingStep = true;
+      if (!_isDisposed) notifyListeners();
+    }
+
+    final previousRegistration = _activeRegistration;
+    try {
+      final canProceed = await _validateCurrentStepLocal();
+      if (!canProceed) {
         if (!_isDisposed) notifyListeners();
         return false;
       }
-    }
 
-    _updateRegistrationStateForCurrentStep();
-
-    final nextStepIndex = (_currentStep < 4) ? _currentStep + 1 : _currentStep;
-    final candidate = _activeRegistration!.copyWith(currentStep: nextStepIndex + 1);
-
-    _activeRegistration = candidate;
-    _currentStep = nextStepIndex;
-
-    if (_currentStep == 4) _isEditingFromReview = false;
-
-    if (!_isDisposed) notifyListeners();
-
-    unawaited(_persistStepAuthoritatively(candidate).catchError((e) {
-      if (!_isDisposed) {
-        _errorMessage = 'Connection weak. Changes saved locally and will sync shortly.';
-        notifyListeners();
+      if (!await _verifyDomainIfNeeded()) {
+        if (!_isDisposed) notifyListeners();
+        return false;
       }
-    }));
 
-    return true;
+      _updateRegistrationStateForCurrentStep();
+
+      final nextStepIndex = (_currentStep < 4) ? _currentStep + 1 : _currentStep;
+      final candidate =
+          _activeRegistration!.copyWith(currentStep: nextStepIndex + 1);
+
+      if (!_isPersistedInFirestore || candidate.requestId.isEmpty) {
+        await _persistStepAuthoritatively(candidate);
+      } else {
+        _activeRegistration = candidate;
+        _enqueueBackgroundPersist(candidate);
+      }
+      _currentStep = nextStepIndex;
+      if (_currentStep == 4) _isEditingFromReview = false;
+      if (!_isDisposed) notifyListeners();
+      return true;
+    } catch (e) {
+      _activeRegistration = previousRegistration;
+      _errorMessage = _parseErrorMessage(e);
+      if (!_isDisposed) notifyListeners();
+      return false;
+    } finally {
+      if (_isSavingStep) {
+        _isSavingStep = false;
+        if (!_isDisposed) notifyListeners();
+      }
+    }
   }
 
   Future<bool> previousStep() async {
-    if (_activeRegistration == null || _currentStep <= 0) return false;
-
+    if (_activeRegistration == null || _currentStep <= 0 || _isSavingStep) {
+      return false;
+    }
     _errorMessage = null;
     _isDomainAlreadyRegistered = false;
 
     _updateRegistrationStateForCurrentStep();
 
     final prevStepIndex = _currentStep - 1;
-    final candidate = _activeRegistration!.copyWith(currentStep: prevStepIndex + 1);
+    final candidate =
+        _activeRegistration!.copyWith(currentStep: prevStepIndex + 1);
 
     _activeRegistration = candidate;
     _currentStep = prevStepIndex;
-
     if (!_isDisposed) notifyListeners();
 
-    unawaited(_persistStepAuthoritatively(candidate).catchError((e) {
-      if (!_isDisposed) {
-        _errorMessage = 'Connection weak. Changes saved locally and will sync shortly.';
-        notifyListeners();
-      }
-    }));
-
+    if (_isPersistedInFirestore && candidate.requestId.isNotEmpty) {
+      _enqueueBackgroundPersist(candidate);
+    }
     return true;
   }
 
@@ -632,22 +719,13 @@ class CollegeRegistrationController extends ChangeNotifier {
     }
 
     final email = emailController.text.trim().toLowerCase();
-    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
-
-    if (email.isEmpty) {
-      emailError = 'Please enter your official college email address.';
-      isValid = false;
-    } else if (!emailRegex.hasMatch(email)) {
-      emailError = 'This email doesn\'t look quite right. Please check it again.';
+    final domainValidation = EmailDomainValidator.validate(email);
+    if (!domainValidation.isValid) {
+      emailError = domainValidation.errorMessage ??
+          'Please use your official institutional email address.';
       isValid = false;
     } else {
-      final domain = email.split('@').length > 1 ? email.split('@')[1] : '';
-      if (_blockedPersonalDomains.contains(domain)) {
-        emailError = 'Please use your official college email. Personal emails are not allowed.';
-        isValid = false;
-      } else {
-        emailError = null;
-      }
+      emailError = null;
     }
 
     final cCode = countryCodeController.text.trim();
@@ -698,7 +776,8 @@ class CollegeRegistrationController extends ChangeNotifier {
       return false;
     }
 
-    if (_blockedPersonalDomains.contains(extractedDomain)) {
+    if (EmailDomainValidator.blockedPersonalProviders.contains(extractedDomain) ||
+        _blockedPersonalDomains.contains(extractedDomain)) {
       _errorMessage = 'Please enter the official college website. Personal websites are not allowed.';
       return false;
     }
@@ -713,14 +792,6 @@ class CollegeRegistrationController extends ChangeNotifier {
     }
 
     detectedDomain = extractedDomain;
-
-    unawaited(_repository.checkDomainExists(extractedDomain, _activeRegistration!.requestId).then((isDuplicate) {
-      if (isDuplicate && !_isDisposed) {
-        _errorMessage = 'It looks like someone has already registered or started registering this college.';
-        notifyListeners();
-      }
-    }).catchError((_) {}));
-
     return true;
   }
 
@@ -1250,6 +1321,14 @@ class CollegeRegistrationController extends ChangeNotifier {
       if (!_isDisposed) notifyListeners();
       return false;
     }
+    final instValid = await _validateInstitutionDomain();
+    if (!instValid) {
+      if (!_isDisposed) notifyListeners();
+      return false;
+    }
+    if (!validateLocationForm()) {
+      return false;
+    }
     final hasAuth = uploadedDocuments.any((d) => d.type == 'Proof of Authority');
     final hasRecog = uploadedDocuments.any((d) => d.type == 'Institution Recognition');
     if (!hasAuth || !hasRecog) {
@@ -1281,6 +1360,7 @@ class CollegeRegistrationController extends ChangeNotifier {
         status: wasResubmission ? RegistrationStatus.additionalInformationRequired : RegistrationStatus.readyForReview,
       );
 
+      await _backgroundPersistChain;
       await _persistStepAuthoritatively(candidate);
       await _repository.submitRegistration(_activeRegistration!.requestId);
 
@@ -1332,16 +1412,34 @@ class CollegeRegistrationController extends ChangeNotifier {
   }
 
   String _parseErrorMessage(dynamic e) {
-    String raw = e.toString().toLowerCase();
-    if (raw.contains('firebase_storage/unauthorized')) {
-      return 'We could not upload your file due to a security permission issue. Please try again.';
-    } else if (raw.contains('too-many-requests')) {
-      return 'You\'ve tried too many times. Please take a short break and try again in a few minutes.';
+    debugPrint('[CollegeRegistrationController] Error: $e');
+    final raw = e.toString().toLowerCase();
+    if (raw.contains('firebase_storage/unauthorized') ||
+        raw.contains('storage/unauthorized')) {
+      return 'We could not upload your file right now. Please sign in again and try uploading.';
+    } else if (raw.contains('permission-denied') ||
+        raw.contains('permission_denied')) {
+      return 'We couldn\'t save or submit your registration right now. Please try again.';
+    } else if (raw.contains('invalid state') ||
+        raw.contains('cannot be submitted') ||
+        raw.contains('failed-precondition')) {
+      return 'This request cannot be updated at this stage.';
+    } else if (raw.contains('domain uniqueness violation') ||
+        raw.contains('already registered or pending')) {
+      return 'This official institutional domain is already registered or has a pending application.';
+    } else if (raw.contains('too-many-requests') ||
+        raw.contains('resource-exhausted')) {
+      return 'You\'ve tried too many times. Please wait a few minutes and try again.';
     } else if (raw.contains('network-request-failed') ||
         raw.contains('clientexception') ||
         raw.contains('socketexception') ||
-        raw.contains('timeoutexception')) {
-      return 'Your internet connection is a bit weak. Please check it and try again.';
+        raw.contains('timeoutexception') ||
+        raw.contains('unavailable')) {
+      return 'Your internet connection seems unstable. Your entered details are safe—please try again.';
+    } else if (raw.contains('firebaseexception') ||
+        raw.contains('cloud_firestore') ||
+        raw.contains('platformexception')) {
+      return 'Something went wrong while saving your registration. Please try again.';
     }
     return e.toString().replaceFirst(RegExp(r'^(Exception:\s*|FirebaseException:\s*)'), '').trim();
   }

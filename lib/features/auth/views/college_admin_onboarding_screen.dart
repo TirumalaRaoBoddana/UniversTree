@@ -426,64 +426,74 @@ class _CollegeAdminOnboardingScreenState
     setState(() {
       _emailError = null;
       _bannerError = null;
-      _bannerInfo = 'Verification code sent to $cleanEmail.';
+      _bannerInfo = null;
       _emailResendCount = 0;
       _failedVerificationCount = 0;
       _isBusy = true;
     });
 
-    _emailOtpController.clear();
-    _transitionToStage(CollegeAdminAuthStage.emailOtpVerification);
-    _startCooldownTimer(60);
-    if (mounted) setState(() => _isBusy = false);
-
-    // Frame-safe focus request preventing keyboard dismissal bugs
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        FocusScope.of(context).requestFocus(_emailOtpFocusNode);
-        SystemChannels.textInput.invokeMethod('TextInput.show');
-      }
-    });
-
-    _emailService.sendEmailOtp(cleanEmail).catchError((e) {
-      if (!mounted) return false;
+    try {
+      await _emailService.sendEmailOtp(cleanEmail);
+      if (!mounted) return;
+      _emailOtpController.clear();
+      _transitionToStage(CollegeAdminAuthStage.emailOtpVerification);
       setState(() {
+        _bannerInfo = 'Verification code sent to $cleanEmail.';
+        _isBusy = false;
+      });
+      _startCooldownTimer(60);
+
+      // Frame-safe focus request preventing keyboard dismissal bugs
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          FocusScope.of(context).requestFocus(_emailOtpFocusNode);
+          SystemChannels.textInput.invokeMethod('TextInput.show');
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
         _bannerError = e.toString().replaceFirst('Exception: ', '');
         _bannerInfo = null;
-        _cooldownTimer?.cancel();
-        _resendSeconds = 0;
       });
-      return false;
-    });
+    }
   }
 
   Future<void> _resendEmailOtp() async {
-    _emailResendCount++;
+    if (_isBusy || _resendSeconds > 0) return;
     setState(() {
-      _emailOtpController.clear();
-      if (_emailResendCount >= 2) {
-        _bannerError =
-        "Don't get OTP? Once check your email; it might not be correct.";
-        _bannerInfo = null;
-      } else {
-        _bannerError = null;
-        _bannerInfo = 'A new verification code has been dispatched.';
-      }
+      _isBusy = true;
+      _bannerError = null;
+      _bannerInfo = null;
     });
 
-    _startCooldownTimer(60);
-    _emailService
-        .sendEmailOtp(_emailController.text.trim().toLowerCase())
-        .catchError((e) {
-      if (!mounted) return false;
+    try {
+      await _emailService
+          .sendEmailOtp(_emailController.text.trim().toLowerCase());
+      if (!mounted) return;
+      _emailResendCount++;
       setState(() {
+        _isBusy = false;
+        _emailOtpController.clear();
+        if (_emailResendCount >= 2) {
+          _bannerError =
+          "Didn't receive the OTP? Double-check your email address and spam folder.";
+          _bannerInfo = null;
+        } else {
+          _bannerError = null;
+          _bannerInfo = 'A new verification code has been dispatched.';
+        }
+      });
+      _startCooldownTimer(60);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
         _bannerError = e.toString().replaceFirst('Exception: ', '');
         _bannerInfo = null;
-        _cooldownTimer?.cancel();
-        _resendSeconds = 0;
       });
-      return false;
-    });
+    }
   }
 
   Future<void> _verifyEmailOtp() async {
@@ -594,32 +604,41 @@ class _CollegeAdminOnboardingScreenState
       _bannerInfo = null;
     });
 
-    _passwordController.clear();
-    _confirmPasswordController.clear();
-    _transitionToStage(CollegeAdminAuthStage.phoneEntry);
-    setState(() => _isBusy = false);
+    try {
+      final user = await _authService.establishPasswordForVerifiedEmail(
+        email: cleanEmail,
+        password: password,
+      );
 
-    _authService.establishPasswordForVerifiedEmail(
-      email: cleanEmail,
-      password: password,
-    ).then((user) async {
       await DraftService.saveDraft({
         'uid': user.uid,
         'email': cleanEmail,
         'emailVerified': true,
-        'phoneVerified': false,
+        'phoneVerified': user.phoneNumber != null && user.phoneNumber!.isNotEmpty,
+        if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty)
+          'phoneNumber': user.phoneNumber,
       });
+
+      if (!mounted) return;
+      _passwordController.clear();
+      _confirmPasswordController.clear();
+
       if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty) {
         _phoneService.markPhonePreVerified(user.phoneNumber!);
-        if (mounted) context.go(AppRoutes.collegeRegister);
+        setState(() => _isBusy = false);
+        context.go(AppRoutes.collegeRegister);
+        return;
       }
-    }).catchError((e) {
+
+      _transitionToStage(CollegeAdminAuthStage.phoneEntry);
+      setState(() => _isBusy = false);
+    } catch (e) {
       if (!mounted) return;
-      _transitionToStage(CollegeAdminAuthStage.passwordSetup);
       setState(() {
+        _isBusy = false;
         _bannerError = e.toString().replaceFirst('Exception: ', '');
       });
-    });
+    }
   }
 
   // ===========================================================================
@@ -771,34 +790,32 @@ class _CollegeAdminOnboardingScreenState
 
   Future<void> _handlePhoneVerificationSuccess() async {
     await _clearPersistedLockout();
+    try {
+      final user = fb.FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await user.reload().timeout(const Duration(seconds: 2), onTimeout: () {});
+        await user.getIdToken(true).timeout(const Duration(seconds: 2), onTimeout: () => null);
+
+        final verifiedEmail =
+        (user.email ?? _emailController.text).trim().toLowerCase();
+        final spacedPhone = _getSpacedPhoneForDraft();
+
+        await DraftService.saveDraft({
+          'uid': user.uid,
+          'email': verifiedEmail,
+          'emailVerified': true,
+          'phoneNumber': spacedPhone,
+          'phoneVerified': true,
+          'verifiedAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+    } catch (e) {
+      debugPrint('[ONBOARDING SYNC ERROR] $e');
+    }
+
     if (mounted) {
       context.go(AppRoutes.collegeRegister);
     }
-
-    unawaited(Future(() async {
-      try {
-        final user = fb.FirebaseAuth.instance.currentUser;
-        if (user != null) {
-          await user.reload().timeout(const Duration(seconds: 2), onTimeout: () {});
-          await user.getIdToken(true).timeout(const Duration(seconds: 2), onTimeout: () {});
-
-          final verifiedEmail =
-          (user.email ?? _emailController.text).trim().toLowerCase();
-          final spacedPhone = _getSpacedPhoneForDraft();
-
-          await DraftService.saveDraft({
-            'uid': user.uid,
-            'email': verifiedEmail,
-            'emailVerified': true,
-            'phoneNumber': spacedPhone,
-            'phoneVerified': true,
-            'verifiedAt': DateTime.now().millisecondsSinceEpoch,
-          });
-        }
-      } catch (e) {
-        debugPrint('[BACKGROUND ONBOARDING SYNC ERROR] $e');
-      }
-    }));
   }
 
   // ===========================================================================

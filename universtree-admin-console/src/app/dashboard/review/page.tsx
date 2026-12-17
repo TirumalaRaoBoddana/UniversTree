@@ -208,13 +208,19 @@ function ReviewContent() {
 
     try {
       const reviewFn = httpsCallable(functions, 'reviewCollegeRegistration');
-      await reviewFn({
+      const result = await reviewFn({
         applicationId: id,
         action: action,
         notes: (adminNotes || '').trim(),
+        checklist,
       });
 
-      toast.success(`Application successfully processed (${action})`);
+      const responseData = result.data as { emailSent?: boolean } | undefined;
+      if (responseData && responseData.emailSent === false) {
+        toast.success(`Application processed (${action}), but the notification email could not be delivered.`);
+      } else {
+        toast.success(`Application successfully processed (${action})`);
+      }
       router.push('/dashboard');
     } catch (error: any) {
       toast.error(error.message || 'The server rejected this administrative action.');

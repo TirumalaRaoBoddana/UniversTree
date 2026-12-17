@@ -18,12 +18,15 @@ class FakeUser extends Fake implements fb.User {
   final String? phoneNumber;
   @override
   final bool isAnonymous;
+  @override
+  final bool emailVerified;
 
   FakeUser({
     required this.uid,
     this.email = 'registrar@ceg.annauniv.edu',
     this.phoneNumber = '+919876543210',
     this.isAnonymous = false,
+    this.emailVerified = true,
   });
 }
 

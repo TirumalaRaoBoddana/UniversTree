@@ -89,17 +89,6 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
 
       final uid = user.uid;
 
-      final approvedDoc = await FirebaseFirestore.instance
-          .collection('institutions')
-          .where('user', isEqualTo: uid)
-          .limit(1)
-          .get();
-
-      if (approvedDoc.docs.isNotEmpty) {
-        if (context.mounted) context.go(AppRoutes.institutionSetup);
-        return;
-      }
-
       final activeDraft = await FirebaseFirestore.instance
           .collection('college_registration_requests')
           .where('applicantUid', isEqualTo: uid)
@@ -109,7 +98,9 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
       if (activeDraft.docs.isNotEmpty) {
         final status = activeDraft.docs.first.data()['status'];
 
-        if (status == 'under_review') {
+        if (status == 'submitted' ||
+            status == 'resubmitted' ||
+            status == 'under_review') {
           if (context.mounted) context.go(AppRoutes.welcome);
           return;
         } else if (status == 'approved') {
@@ -1353,7 +1344,7 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
                 ?.copyWith(fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
         Text(
-            'Upload official documents that prove you are authorized to represent the institution. PDF, JPG, PNG files up to 3 MB are accepted.',
+            'Upload official documents that prove you are authorized to represent the institution. PDF, JPG, PNG files up to 10 MB are accepted.',
             style: TextStyle(
                 fontSize: 13,
                 height: 1.5,

@@ -67,20 +67,10 @@ class FirestoreCollegeRegistrationRepository
   Future<CollegeRegistration?> getActiveRegistration() async {
     final user = await _authService.ensureActiveSession();
 
-    QuerySnapshot<Map<String, dynamic>> snapshot;
-    try {
-      // Allow Firebase SDK to handle network state natively (uses cache if offline)
-      snapshot = await _firestore
-          .collection('college_registration_requests')
-          .where('applicantUid', isEqualTo: user.uid)
-          .get(const GetOptions(source: Source.server));
-    } catch (_) {
-      // Fallback to default source if offline/timeout after uncertain network state
-      snapshot = await _firestore
-          .collection('college_registration_requests')
-          .where('applicantUid', isEqualTo: user.uid)
-          .get();
-    }
+    final snapshot = await _firestore
+        .collection('college_registration_requests')
+        .where('applicantUid', isEqualTo: user.uid)
+        .get();
 
     if (snapshot.docs.isEmpty) return null;
 
@@ -170,11 +160,13 @@ class FirestoreCollegeRegistrationRepository
       data['updatedAt'] = FieldValue.serverTimestamp();
 
       await finalDocRef.set(data);
-      await logAuditAction(
-        requestId,
-        'registration_created',
-        'none',
-        RegistrationStatus.draft.value,
+      unawaited(
+        logAuditAction(
+          requestId,
+          'registration_created',
+          'none',
+          RegistrationStatus.draft.value,
+        ).catchError((_) {}),
       );
 
       completer.complete(draft);
