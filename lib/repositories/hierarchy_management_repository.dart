@@ -148,6 +148,7 @@ abstract class HierarchyManagementRepository {
     required String invitationId,
     required String token,
     required String password,
+    String? institutionId,
   });
 }
 
@@ -538,12 +539,15 @@ class FirebaseHierarchyManagementRepository implements HierarchyManagementReposi
     required String invitationId,
     required String token,
     required String password,
+    String? institutionId,
   }) async {
     final callable = _functions.httpsCallable('acceptFacultyInvitation');
     await callable.call({
       'invitationId': invitationId,
       'token': token,
       'password': password,
+      if (institutionId != null && institutionId.isNotEmpty)
+        'institutionId': institutionId,
     });
   }
 }

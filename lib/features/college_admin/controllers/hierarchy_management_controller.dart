@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../models/course_model.dart';
+import '../../../models/stage_model.dart';
 import '../../../models/department_model.dart';
 import '../../../models/section_model.dart';
 import '../../../models/faculty_profile_model.dart';
@@ -19,6 +20,9 @@ class HierarchyManagementController extends ChangeNotifier {
 
   List<CourseModel> _courses = [];
   List<CourseModel> get courses => _courses;
+
+  List<StageModel> _stages = [];
+  List<StageModel> get stages => _stages;
 
   List<DepartmentModel> _departments = [];
   List<DepartmentModel> get departments => _departments;
@@ -45,12 +49,24 @@ class HierarchyManagementController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      _courses = await _repository.getCourses(institutionId);
-      _departments = await _repository.getDepartments(institutionId);
-      _sections = await _repository.getSections(institutionId);
-      _facultyProfiles = await _repository.getFacultyProfiles(institutionId);
-      _subjects = await _repository.getSubjects(institutionId);
-      _teachingAssignments = await _repository.getTeachingAssignments(institutionId);
+      final results = await Future.wait([
+        _repository.getCourses(institutionId),
+        _repository.getStages(institutionId),
+        _repository.getDepartments(institutionId),
+        _repository.getSections(institutionId),
+        _repository.getFacultyProfiles(institutionId),
+        _repository.getSubjects(institutionId),
+        _repository.getTeachingAssignments(institutionId),
+      ]);
+
+      _courses = results[0] as List<CourseModel>;
+      _stages = (results[1] as List<StageModel>)
+        ..sort((a, b) => a.sequence.compareTo(b.sequence));
+      _departments = results[2] as List<DepartmentModel>;
+      _sections = results[3] as List<SectionModel>;
+      _facultyProfiles = results[4] as List<FacultyProfileModel>;
+      _subjects = results[5] as List<SubjectModel>;
+      _teachingAssignments = results[6] as List<TeachingAssignmentModel>;
     } catch (e) {
       _errorMessage = 'Failed to load institution hierarchy: $e';
     } finally {
@@ -86,6 +102,7 @@ class HierarchyManagementController extends ChangeNotifier {
 
   Future<void> addDepartment({
     required String courseId,
+    String stageId = '',
     required String name,
     required String code,
     String description = '',
@@ -96,6 +113,7 @@ class HierarchyManagementController extends ChangeNotifier {
       await _repository.createDepartment(
         institutionId: institutionId,
         courseId: courseId,
+        stageId: stageId,
         name: name,
         code: code,
         description: description,
@@ -110,6 +128,7 @@ class HierarchyManagementController extends ChangeNotifier {
 
   Future<void> addSection({
     required String courseId,
+    String stageId = '',
     required String departmentId,
     required String name,
     required String code,
@@ -122,6 +141,7 @@ class HierarchyManagementController extends ChangeNotifier {
       await _repository.createSection(
         institutionId: institutionId,
         courseId: courseId,
+        stageId: stageId,
         departmentId: departmentId,
         name: name,
         code: code,

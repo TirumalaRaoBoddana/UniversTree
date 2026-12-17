@@ -42,18 +42,8 @@ final GoRouter appRouter = GoRouter(
       return null;
     }
 
-    // 0. Institution Approval / Activation Deep Link:
-    // Admin already created their password during onboarding, so route directly
-    // to the Institution Approved screen (or Sign In if on a fresh device).
-    if (location == AppRoutes.activateAdmin || location == '/activate') {
-      if (currentUser != null && !currentUser.isAnonymous) {
-        return AppRoutes.collegeRegister;
-      }
-      return AppRoutes.login;
-    }
-
-    // 1. Guard College Administrator Dashboard
-    if (location.startsWith('/college-admin/dashboard')) {
+    // 1. Guard all College Administrator routes (dashboard, setup, sections, academic-years)
+    if (location.startsWith('/college-admin/')) {
       if (currentUser == null || currentUser.isAnonymous) {
         return AppRoutes.welcome;
       }
@@ -116,20 +106,28 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.activateAdmin,
-      builder: (context, state) => const CollegeRegistrationScreen(),
-    ),
-    GoRoute(
-      path: '/activate',
-      builder: (context, state) => const CollegeRegistrationScreen(),
+      builder: (context, state) {
+        final invitationId = state.uri.queryParameters['invitationId'];
+        final token = state.uri.queryParameters['token'];
+        final institutionId = state.uri.queryParameters['institutionId'];
+        return AccountActivationScreen(
+          invitationId: invitationId,
+          token: token,
+          institutionId: institutionId,
+          isFaculty: false,
+        );
+      },
     ),
     GoRoute(
       path: AppRoutes.activateFaculty,
       builder: (context, state) {
         final invitationId = state.uri.queryParameters['invitationId'];
         final token = state.uri.queryParameters['token'];
+        final institutionId = state.uri.queryParameters['institutionId'];
         return AccountActivationScreen(
           invitationId: invitationId,
           token: token,
+          institutionId: institutionId,
           isFaculty: true,
         );
       },
@@ -141,35 +139,35 @@ final GoRouter appRouter = GoRouter(
         final initialPhone = extra?['phoneNumber'] as String?;
         final initialEmail = extra?['email'] as String?;
         return CustomTransitionPage(
-          key: state.pageKey,
-          child: CollegeRegistrationScreen(
-            initialPhoneNumber: initialPhone,
-            initialEmail: initialEmail,
-          ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            // 🌟 Professional smooth slide-in from right with a clean fade
-            const beginOffset = Offset(1.0, 0.0);
-            const endOffset = Offset.zero;
-            const curve = Curves.easeOutCubic;
+        key: state.pageKey,
+        child: CollegeRegistrationScreen(
+          initialPhoneNumber: initialPhone,
+          initialEmail: initialEmail,
+        ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          // 🌟 Professional smooth slide-in from right with a clean fade
+          const beginOffset = Offset(1.0, 0.0);
+          const endOffset = Offset.zero;
+          const curve = Curves.easeOutCubic;
 
-            final slideAnimation = Tween(begin: beginOffset, end: endOffset)
-                .chain(CurveTween(curve: curve))
-                .animate(animation);
+          final slideAnimation = Tween(begin: beginOffset, end: endOffset)
+              .chain(CurveTween(curve: curve))
+              .animate(animation);
 
-            final fadeAnimation = CurvedAnimation(
-              parent: animation,
-              curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
-            );
+          final fadeAnimation = CurvedAnimation(
+            parent: animation,
+            curve: const Interval(0.0, 0.8, curve: Curves.easeOut),
+          );
 
-            return SlideTransition(
-              position: slideAnimation,
-              child: FadeTransition(
-                opacity: fadeAnimation,
-                child: child,
-              ),
-            );
-          },
-        );
+          return SlideTransition(
+            position: slideAnimation,
+            child: FadeTransition(
+              opacity: fadeAnimation,
+              child: child,
+            ),
+          );
+        },
+      );
       },
     ),
     GoRoute(

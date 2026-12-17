@@ -296,7 +296,7 @@ async function doInviteHod(
     try {
         const smtpEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.SMTP_USERNAME || '';
         const transporter = getTransporter();
-        const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${invitationId}&token=${rawToken}`;
+        const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${invitationId}&token=${rawToken}&institutionId=${encodeURIComponent(institutionId)}`;
 
         await transporter.sendMail({
             from: `"Universtree Onboarding" <${smtpEmail}>`,
@@ -425,7 +425,7 @@ export const inviteFaculty = onCall(async (request) => {
     try {
         const smtpEmail = process.env.SMTP_FROM_EMAIL;
         const transporter = getTransporter();
-        const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${invitationId}&token=${rawToken}`;
+        const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${invitationId}&token=${rawToken}&institutionId=${encodeURIComponent(institutionId)}`;
 
         await transporter.sendMail({
             from: `"Universtree Onboarding" <${smtpEmail}>`,
@@ -1636,7 +1636,7 @@ export const finalizeCampusHierarchy = onCall(async (request) => {
             const transporter = getTransporter();
             const results = await Promise.allSettled(
                 emailsToSend.map((item) => {
-                    const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${item.invitationId}&token=${item.rawToken}`;
+                    const activationUrl = `https://universtree-3d91e.web.app/auth/activate-faculty?invitationId=${item.invitationId}&token=${item.rawToken}&institutionId=${encodeURIComponent(institutionId)}`;
                     return transporter.sendMail({
                         from: `"Universtree Onboarding" <${smtpEmail}>`,
                         to: item.email,

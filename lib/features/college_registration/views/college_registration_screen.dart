@@ -114,7 +114,11 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
           if (context.mounted) context.go(AppRoutes.welcome);
           return;
         } else if (status == 'approved') {
-          if (context.mounted) context.go(AppRoutes.institutionSetup);
+          final d = activeDraft.docs.first.data();
+          final approvedInstId = (d['collegeId'] ?? d['college_id'] ?? d['institutionId'] ?? d['institution_id'] ?? '').toString().trim();
+          if (context.mounted) {
+            await _navigateToInstitutionSetup(context, preferredInstitutionId: approvedInstId);
+          }
           return;
         }
       }
@@ -130,6 +134,56 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
       }
     }
   }
+
+  Future<void> _navigateToInstitutionSetup(BuildContext context, {String? preferredInstitutionId}) async {
+    String instId = (preferredInstitutionId ?? '').trim();
+    if (instId.isEmpty) {
+      try {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user != null) {
+          final userDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get();
+          final uData = userDoc.data();
+          if (uData != null) {
+            instId = (uData['collegeId'] ??
+                    uData['college_id'] ??
+                    uData['tenant_id'] ??
+                    uData['institution_id'] ??
+                    uData['institutionId'] ??
+                    '')
+                .toString()
+                .trim();
+          }
+          if (instId.isEmpty) {
+            final reqSnap = await FirebaseFirestore.instance
+                .collection('college_registration_requests')
+                .where('applicantUid', isEqualTo: user.uid)
+                .limit(1)
+                .get();
+            if (reqSnap.docs.isNotEmpty) {
+              final rData = reqSnap.docs.first.data();
+              instId = (rData['collegeId'] ??
+                      rData['college_id'] ??
+                      rData['institutionId'] ??
+                      rData['institution_id'] ??
+                      '')
+                  .toString()
+                  .trim();
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    if (!context.mounted) return;
+    if (instId.isNotEmpty) {
+      context.go('${AppRoutes.institutionSetup}?institutionId=${Uri.encodeComponent(instId)}');
+    } else {
+      context.go(AppRoutes.institutionSetup);
+    }
+  }
+
 
   void _showAddWebsiteDialog(
       BuildContext context, CollegeRegistrationController controller, bool isDark,
@@ -734,8 +788,8 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
         const SizedBox(height: 20),
         if (!controller.needsPhoneInput &&
             controller.phoneController.text
-                .replaceAll(RegExp(r'[^0-9]'), '')
-                .length >=
+                    .replaceAll(RegExp(r'[^0-9]'), '')
+                    .length >=
                 7 &&
             controller.isPhoneVerified)
           Container(
@@ -1976,7 +2030,7 @@ class _ApplicationTrackingView extends StatelessWidget {
                   variant: AppButtonVariant.primary,
                   isFullWidth: true,
                   height: 56,
-                  onPressed: () => context.go(AppRoutes.institutionSetup),
+                  onPressed: () => _navigateToInstitutionSetup(context),
                 ),
               ] else if (isRejected) ...[
                 AppButton(
