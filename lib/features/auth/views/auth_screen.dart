@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../routing/app_routes.dart';
-import '../../../repositories/auth_repository.dart';
+import '../../../services/startup_resolver_service.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_text_field.dart';
 import '../../../widgets/app_logo.dart';
@@ -17,11 +18,11 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final AuthRepository _authRepository = MockAuthRepository();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
 
   bool _isLoading = false;
+  bool _obscurePassword = true;
   String? _errorMessage;
 
   @override
@@ -31,12 +32,13 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _onSignIn() async {
-    final email = _emailController.text.trim();
+  Future<void> _onSignIn() async {
+    final email = _emailController.text.trim().toLowerCase();
     final password = _passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
-      setState(() => _errorMessage = 'Please enter your institutional email and password.');
+      setState(() => _errorMessage =
+      'Please enter your institutional email and password.');
       return;
     }
 
@@ -46,33 +48,70 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     try {
-      final user = await _authRepository.signInWithEmail(email, password);
+      final credential = await fb.FirebaseAuth.instance
+          .signInWithEmailAndPassword(email: email, password: password);
+      final fbUser = credential.user;
 
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (fbUser == null) {
+        throw Exception('Could not establish session.');
+      }
 
-        // Platform Admin routing removed. Only standard user workflows remain.
-        if (user.isCollegeAdmin) {
-          context.go(AppRoutes.collegeAdminDashboard);
-        } else if (user.isPending) {
-          context.go(AppRoutes.facultyVerificationPending);
-        } else {
-          context.go(AppRoutes.home);
+      // Guard against Platform Admins signing in on the mobile app
+      final tokenResult = await fbUser.getIdTokenResult(true);
+      final claims = tokenResult.claims ?? {};
+      final roleClaim = claims['role'] as String?;
+      if (roleClaim == 'platform_admin' ||
+          roleClaim == 'super_admin' ||
+          claims['platformAdmin'] == true) {
+        await fb.FirebaseAuth.instance.signOut();
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _errorMessage =
+            'Access Denied: Platform administrators must use the dedicated web console to sign in.';
+          });
         }
+        return;
       }
+
+      // Resolve exact resume destination from Firestore & Auth state
+      final destination =
+      await StartupResolverService().resolveStartupDestination();
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      if (destination == StartupDestination.error) {
+        setState(() => _errorMessage =
+        'Signed in, but could not load your account state. Please check your connection and try again.');
+        return;
+      }
+
+      final route = StartupResolverService.routeForDestination(destination);
+      context.go(route);
+    } on fb.FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      String message =
+          'Invalid credentials. Please check your email and password.';
+      if (e.code == 'too-many-requests') {
+        message =
+        'Too many failed attempts. Please wait a few minutes and try again.';
+      } else if (e.code == 'network-request-failed') {
+        message = 'Network error. Please check your internet connection.';
+      } else if (e.code == 'user-disabled') {
+        message = 'This account has been disabled. Please contact support.';
+      }
+      setState(() {
+        _isLoading = false;
+        _errorMessage = message;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          // Check if the error is our strict Platform Admin rejection from the repository
-          final errorStr = e.toString();
-          if (errorStr.contains('Access Denied')) {
-            _errorMessage = 'Access Denied: Platform administrators must use the dedicated web console to sign in.';
-          } else {
-            _errorMessage = 'Invalid credentials. Please check your email and password.';
-          }
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage =
+        'Unable to sign in right now. Please check your credentials and try again.';
+      });
     }
   }
 
@@ -116,16 +155,19 @@ class _AuthScreenState extends State<AuthScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.error.withValues(alpha: 0.1),
                       borderRadius: AppRadius.borderMd,
-                      border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                      border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.3)),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 18),
+                        const Icon(Icons.error_outline_rounded,
+                            color: AppColors.error, size: 18),
                         AppSpacing.horizontalSm,
                         Expanded(
                           child: Text(
                             _errorMessage!,
-                            style: const TextStyle(fontSize: 12, color: AppColors.error),
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.error),
                           ),
                         ),
                       ],
@@ -137,7 +179,8 @@ class _AuthScreenState extends State<AuthScreen> {
                 AppTextField(
                   controller: _emailController,
                   label: 'Institutional Email',
-                  hint: 'student@college.edu',
+                  hint: 'registrar@college.ac.in',
+                  keyboardType: TextInputType.emailAddress,
                   prefixIcon: const Icon(Icons.email_outlined, size: 20),
                 ),
                 AppSpacing.verticalMd,
@@ -146,8 +189,18 @@ class _AuthScreenState extends State<AuthScreen> {
                   controller: _passwordController,
                   label: 'Password',
                   hint: '••••••••',
-                  obscureText: true,
+                  obscureText: _obscurePassword,
                   prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 20,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                  ),
                 ),
                 AppSpacing.verticalLg,
 
@@ -168,7 +221,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       'Don\'t have an account? ',
                       style: TextStyle(
                         fontSize: 13,
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondaryLight,
                       ),
                     ),
                     GestureDetector(
@@ -178,7 +233,9 @@ class _AuthScreenState extends State<AuthScreen> {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.primaryLight : AppColors.primary,
+                          color: isDark
+                              ? AppColors.primaryLight
+                              : AppColors.primary,
                         ),
                       ),
                     ),
