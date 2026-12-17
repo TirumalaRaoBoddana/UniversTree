@@ -304,7 +304,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                                                                                                             onSelect: () => controller.selectNode(sec.id),
                                                                                                             isDark: isDark,
                                                                                                           );
-                                                                                                        }),
+                                                                                                        }).toList(),
                                                                                                       ),
                                                                                                 ),
                                                                                             ],
@@ -353,7 +353,7 @@ class _LiveHierarchyPreviewState extends State<LiveHierarchyPreview> {
                                                                                               onSelect: () => controller.selectNode(sec.id),
                                                                                               isDark: isDark,
                                                                                             );
-                                                                                          }),
+                                                                                          }).toList(),
                                                                                         ),
                                                                                   ),
                                                                               ],
