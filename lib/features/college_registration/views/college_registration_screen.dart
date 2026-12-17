@@ -19,6 +19,55 @@ import '../../../routing/app_routes.dart';
 import '../controllers/college_registration_controller.dart';
 import '../../../core/validators/website_validator.dart';
 
+Future<void> _navigateToInstitutionSetup(BuildContext context, {String? preferredInstitutionId}) async {
+  String instId = (preferredInstitutionId ?? '').trim();
+  if (instId.isEmpty) {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        final uData = userDoc.data();
+        if (uData != null) {
+          instId = (uData['collegeId'] ??
+                  uData['college_id'] ??
+                  uData['tenant_id'] ??
+                  uData['institution_id'] ??
+                  uData['institutionId'] ??
+                  '')
+              .toString()
+              .trim();
+        }
+        if (instId.isEmpty) {
+          final reqSnap = await FirebaseFirestore.instance
+              .collection('college_registration_requests')
+              .where('applicantUid', isEqualTo: user.uid)
+              .limit(1)
+              .get();
+          if (reqSnap.docs.isNotEmpty) {
+            final rData = reqSnap.docs.first.data();
+            instId = (rData['collegeId'] ??
+                    rData['college_id'] ??
+                    rData['institutionId'] ??
+                    rData['institution_id'] ??
+                    '')
+                .toString()
+                .trim();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  if (!context.mounted) return;
+  if (instId.isNotEmpty) {
+    context.go('${AppRoutes.institutionSetup}?institutionId=${Uri.encodeComponent(instId)}');
+  } else {
+    context.go(AppRoutes.institutionSetup);
+  }
+}
+
 class CollegeRegistrationScreen extends StatelessWidget {
   final String? initialPhoneNumber;
   final String? initialEmail;
@@ -132,55 +181,6 @@ class _CollegeRegistrationBodyState extends State<_CollegeRegistrationBody> {
           _isNavigatingBack = false;
         });
       }
-    }
-  }
-
-  Future<void> _navigateToInstitutionSetup(BuildContext context, {String? preferredInstitutionId}) async {
-    String instId = (preferredInstitutionId ?? '').trim();
-    if (instId.isEmpty) {
-      try {
-        final user = FirebaseAuth.instance.currentUser;
-        if (user != null) {
-          final userDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get();
-          final uData = userDoc.data();
-          if (uData != null) {
-            instId = (uData['collegeId'] ??
-                    uData['college_id'] ??
-                    uData['tenant_id'] ??
-                    uData['institution_id'] ??
-                    uData['institutionId'] ??
-                    '')
-                .toString()
-                .trim();
-          }
-          if (instId.isEmpty) {
-            final reqSnap = await FirebaseFirestore.instance
-                .collection('college_registration_requests')
-                .where('applicantUid', isEqualTo: user.uid)
-                .limit(1)
-                .get();
-            if (reqSnap.docs.isNotEmpty) {
-              final rData = reqSnap.docs.first.data();
-              instId = (rData['collegeId'] ??
-                      rData['college_id'] ??
-                      rData['institutionId'] ??
-                      rData['institution_id'] ??
-                      '')
-                  .toString()
-                  .trim();
-            }
-          }
-        }
-      } catch (_) {}
-    }
-    if (!context.mounted) return;
-    if (instId.isNotEmpty) {
-      context.go('${AppRoutes.institutionSetup}?institutionId=${Uri.encodeComponent(instId)}');
-    } else {
-      context.go(AppRoutes.institutionSetup);
     }
   }
 
